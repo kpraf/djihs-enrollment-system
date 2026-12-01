@@ -14,6 +14,12 @@ class ImportResult
 
     public int $enrollmentsUpdated = 0;
 
+    /** Enrolled learners given a seat in a section, first come, first served. */
+    public int $placed = 0;
+
+    /** Enrolled learners with no section that had room; the Key Teacher places them. */
+    public int $unplaced = 0;
+
     /** @var list<array{row: int, message: string}> */
     public array $skipped = [];
 
@@ -44,6 +50,8 @@ class ImportResult
             'students_updated' => $this->studentsUpdated,
             'enrollments_created' => $this->enrollmentsCreated,
             'enrollments_updated' => $this->enrollmentsUpdated,
+            'placed' => $this->placed,
+            'unplaced' => $this->unplaced,
             'skipped' => $this->skipped,
             'warnings' => $this->warnings,
         ];

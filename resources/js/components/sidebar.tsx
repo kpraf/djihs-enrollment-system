@@ -47,7 +47,7 @@ export const navGroups: NavGroup[] = [
         title: 'Enrollment',
         items: [
             { title: 'New Enrollment', href: '/enrollments/create', icon: 'how_to_reg', ability: 'encode-enrollments', match: /^\/imports/ },
-            { title: 'Review Enrollments', href: '/reviews', icon: 'rate_review', ability: 'review-enrollments', pendingCount: true },
+            { title: 'Change Requests', href: '/change-requests', icon: 'rate_review', ability: 'edit-enrollments', pendingCount: true },
             { title: 'Learners', href: '/enrollments', icon: 'groups', ability: 'view-enrollments', match: /^\/enrollments\/\d+/, prefetch: true },
         ],
     },

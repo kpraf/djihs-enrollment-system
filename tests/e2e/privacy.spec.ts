@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { encode, fillEnrollmentForm, login, tag, uniqueLrn } from './helpers';
+import { encode, fillEnrollmentForm, login, tag, uniqueLrn, submitEnrollment } from './helpers';
 
 /**
  * Data Privacy Act (RA 10173): the privacy notice, the staff confidentiality
@@ -40,12 +40,12 @@ test('the form refuses to submit until the privacy notice is confirmed', async (
     await page.goto('/enrollments/create');
     await fillEnrollmentForm(page, { lrn, last: 'Santos', first: `Rina ${tag(lrn)}` });
     await page.getByLabel('The parent, guardian or adult learner was given the privacy notice.').uncheck();
-    await page.getByRole('button', { name: 'Submit Enrollment' }).click();
+    await submitEnrollment(page);
     await expect(page.getByText('Confirm that the parent, guardian or adult learner was given the privacy notice.')).toBeVisible();
 
     await page.getByLabel('The parent, guardian or adult learner was given the privacy notice.').check();
-    await page.getByRole('button', { name: 'Submit Enrollment' }).click();
-    await expect(page.getByRole('status').filter({ hasText: `Submitted SANTOS, RINA ${tag(lrn)}` })).toBeVisible();
+    await submitEnrollment(page);
+    await expect(page.getByRole('status').filter({ hasText: `Enrolled SANTOS, RINA ${tag(lrn)}` })).toBeVisible();
 });
 
 test("a learner's data record lists their details and who viewed them; the audit log shows the view", async ({ page, context }) => {
@@ -65,6 +65,9 @@ test("a learner's data record lists their details and who viewed them; the audit
     await expect(record.getByText(/Rita Registrar viewed: Learner record/)).toBeVisible();
     await record.close();
 
+    // Only the Administrator opens the audit log.
+    await context.clearCookies();
+    await login(page, 'admin');
     await page.goto('/audit-log?activity=access');
     await expect(
         page

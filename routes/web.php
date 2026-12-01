@@ -48,6 +48,7 @@ Route::middleware('auth')->group(function () {
     Route::middleware('can:edit-enrollments')->group(function () {
         Route::post('enrollments/{enrollment}/leave', [EnrollmentController::class, 'leave'])->name('enrollments.leave');
         Route::post('enrollments/{enrollment}/restore', [EnrollmentController::class, 'restore'])->name('enrollments.restore');
+        Route::get('change-requests', [ReviewController::class, 'index'])->name('change-requests.index');
         Route::post('revisions/{revision}/approve', [ReviewController::class, 'approveRevision'])->name('revisions.approve');
         Route::post('revisions/{revision}/reject', [ReviewController::class, 'rejectRevision'])->name('revisions.reject');
     });
@@ -63,13 +64,8 @@ Route::middleware('auth')->group(function () {
         Route::get('enrollments/{enrollment}/data-record', [PrivacyController::class, 'record'])->name('enrollments.data-record');
     });
 
-    // Review Enrollments
-    Route::middleware('can:review-enrollments')->group(function () {
-        Route::get('reviews', [ReviewController::class, 'index'])->name('reviews.index');
-        Route::post('reviews/approve-all', [ReviewController::class, 'approveAll'])->name('reviews.approve-all');
-        Route::post('reviews/{enrollment}/approve', [ReviewController::class, 'approve'])->name('reviews.approve');
-        Route::post('reviews/{enrollment}/reject', [ReviewController::class, 'reject'])->name('reviews.reject');
-    });
+    // Bookmarks to the old Review Enrollments page.
+    Route::redirect('reviews', '/change-requests');
 
     // Bulk import from the school's workbook
     Route::middleware('can:import-enrollments')->group(function () {

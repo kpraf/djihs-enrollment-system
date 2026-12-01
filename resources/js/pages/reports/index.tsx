@@ -2,6 +2,7 @@ import { BarChart, CONTEXT, DonutChart, formatNumber, LineChart, Meter, TableTog
 import { Icon } from '@/components/icon';
 import { type IconName } from '@/components/icons';
 import { PageHeader } from '@/components/page-header';
+import { BarangayChart, ShareTable } from '@/components/share-table';
 import { ChartSkeleton, TableSkeleton, TilesSkeleton } from '@/components/skeleton';
 import { useCan } from '@/hooks/use-can';
 import AppLayout from '@/layouts/app-layout';
@@ -63,12 +64,13 @@ interface Props {
     table?: TableRow[];
     trends?: { year: string; total: number; male: number; female: number }[];
     strandTrends?: { code: string; name: string; years: { year: string; total: number }[] }[];
+    /** Enrolled learners by barangay, most first; loaded after the page. */
+    barangays?: { label: string; total: number }[];
     attention?: { label: string; count: number; href: string | null }[];
     rates?: Rates | null;
 }
 
 const pct = (v: number | null) => (v === null ? 'n/a' : `${v}%`);
-const share = (n: number, of: number) => (of ? `${Math.round((n / of) * 1000) / 10}%` : '—');
 
 // Status uses an icon and a word, never color alone.
 const statusStyle = {
@@ -81,7 +83,19 @@ const statusStyle = {
  * Reports: one page for what used to be Analytics and Metrics, read top to
  * bottom like the questions the school asks.
  */
-export default function Reports({ schoolYears, filters, compareName, summary, table, trends, strandTrends, profile, attention, rates }: Props) {
+export default function Reports({
+    schoolYears,
+    filters,
+    compareName,
+    summary,
+    table,
+    trends,
+    strandTrends,
+    barangays,
+    profile,
+    attention,
+    rates,
+}: Props) {
     const can = useCan();
     const yearName = schoolYears.find((y) => y.id === filters.school_year)?.name;
     const go = (next: Partial<Props['filters']>) =>
@@ -241,6 +255,13 @@ export default function Reports({ schoolYears, filters, compareName, summary, ta
                                     <TableToggle>
                                         <ShareTable title="Inclusion" rows={profile.inclusion} of={summary.now.enrolled} />
                                     </TableToggle>
+                                </div>
+                                <div className="panel p-5 lg:col-span-2">
+                                    <h3 className="mb-1 font-semibold text-slate-900">Where they live</h3>
+                                    <p className="mb-4 text-sm text-slate-500">Enrolled learners by barangay, from their current address.</p>
+                                    <Deferred data="barangays" fallback={<TableSkeleton what="learners by barangay" rows={6} columns={2} />}>
+                                        <BarangayChart rows={barangays ?? []} />
+                                    </Deferred>
                                 </div>
                             </div>
                         </Section>
@@ -519,31 +540,6 @@ function StrandTrends({ strands }: { strands: NonNullable<Props['strandTrends']>
                     );
                 })}
             </div>
-        </div>
-    );
-}
-
-function ShareTable({ title, rows, of }: { title: string; rows: { label: string; total: number }[]; of: number }) {
-    return (
-        <div className="panel relative overflow-x-auto">
-            <table className="w-full text-sm">
-                <thead className="table-head">
-                    <tr>
-                        <th className="px-5 py-3 text-left font-medium">{title}</th>
-                        <th className="px-5 py-3 text-right font-medium">Learners</th>
-                        <th className="px-5 py-3 text-right font-medium">Share</th>
-                    </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                    {rows.map((r) => (
-                        <tr key={r.label}>
-                            <td className="px-5 py-2.5 text-slate-900">{r.label}</td>
-                            <td className="px-5 py-2.5 text-right tabular-nums">{r.total === 0 ? 'None' : r.total}</td>
-                            <td className="px-5 py-2.5 text-right text-slate-600 tabular-nums">{r.total === 0 ? '—' : share(r.total, of)}</td>
-                        </tr>
-                    ))}
-                </tbody>
-            </table>
         </div>
     );
 }

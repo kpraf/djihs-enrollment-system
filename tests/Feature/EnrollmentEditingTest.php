@@ -61,7 +61,7 @@ class EnrollmentEditingTest extends TestCase
         $abm = Strand::where('code', 'ABM')->value('id');
 
         $this->actingAs($this->registrar)
-            ->put("/enrollments/{$this->enrollment->id}", $this->editPayload(['strand_id' => $abm, 'first_name' => 'Juanito']))
+            ->put("/enrollments/{$this->enrollment->id}", $this->editPayload(['strand_id' => $abm, 'first_name' => 'Juanito', 'correction_reason' => 'Spelled as on the PSA birth certificate']))
             ->assertRedirect("/enrollments/{$this->enrollment->id}");
 
         $fresh = $this->enrollment->fresh();
@@ -95,7 +95,7 @@ class EnrollmentEditingTest extends TestCase
         Student::factory()->create(['lrn' => '888888888888']);
 
         $this->actingAs($this->registrar)
-            ->put("/enrollments/{$this->enrollment->id}", $this->editPayload(['lrn' => '888888888888']))
+            ->put("/enrollments/{$this->enrollment->id}", $this->editPayload(['lrn' => '888888888888', 'correction_reason' => 'LRN from the SF10']))
             ->assertSessionHasErrors('lrn');
 
         $this->assertSame('123456789012', $this->enrollment->fresh()->student->lrn);

@@ -63,7 +63,7 @@ class AuditTrail
         'guardian_middle_name' => "Guardian's middle name", 'guardian_relationship' => 'Guardian relationship',
         'grade_level' => 'Grade', 'strand_id' => 'Strand', 'section_id' => 'Section', 'learner_type' => 'Type of learner',
         'is_irregular' => 'Irregular', 'status' => 'Status', 'weight_kg' => 'Weight (kg)', 'height_m' => 'Height (m)',
-        'remarks' => 'Remarks', 'status_reason' => 'Reason', 'school_year_id' => 'School year', 'adviser_id' => 'Adviser',
+        'remarks' => 'Remarks', 'status_reason' => 'Reason', 'correction_reason' => 'Reason for correction', 'school_year_id' => 'School year', 'adviser_id' => 'Adviser',
         'document_type' => 'Document', 'is_submitted' => 'Submitted', 'is_verified' => 'Verified', 'notes' => 'Notes',
         'subject_name' => 'Subject', 'subject_code' => 'Subject code', 'description' => 'Description', 'is_archived' => 'Archived',
         'justification' => 'Justification', 'review_notes' => 'Review notes', 'changes' => 'Changes',
@@ -176,6 +176,8 @@ class AuditTrail
                 'field' => self::label($field),
                 'old' => $this->formatValue($field, $old[$field] ?? null, $strands, $sections, $years),
                 'new' => $this->formatValue($field, $new[$field] ?? null, $strands, $sections, $years),
+                // Said once, not changed from something: shown as "Reason for correction: …".
+                'note' => $field === 'correction_reason',
             ];
         }
 
@@ -251,7 +253,7 @@ class AuditTrail
             $field === 'section_id' => $sections[$value] ?? "#{$value}",
             $field === 'school_year_id' => $years[$value] ?? "#{$value}",
             $field === 'grade_level' => "Grade {$value}",
-            $field === 'status' => EnrollmentStatus::tryFrom($value)?->label() ?? (string) $value,
+            $field === 'status' => EnrollmentStatus::tryFrom($value)?->label() ?? ucfirst((string) $value),
             $field === 'learner_type' => LearnerType::tryFrom($value)?->label() ?? (string) $value,
             $field === 'document_type' => DocumentType::tryFrom($value)?->label() ?? (string) $value,
             in_array($field, ['adviser_id', 'privacy_notice_by'], true) => User::find($value)?->name ?? "#{$value}",

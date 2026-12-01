@@ -10,7 +10,7 @@ test('every main page fits a phone screen and the menu opens as a drawer', async
         '/dashboard',
         '/enrollments',
         '/enrollments/create',
-        '/reviews',
+        '/change-requests',
         '/sections',
         '/section-assignments',
         '/strands',

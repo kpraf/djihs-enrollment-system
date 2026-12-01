@@ -189,8 +189,16 @@ export default function AuditLog({ logs, filters, stats, users, types }: Props) 
                                             <ul className="space-y-0.5">
                                                 {l.changes.map((c, i) => (
                                                     <li key={i}>
-                                                        {c.field}: <span className="text-slate-400 line-through">{c.old ?? 'blank'}</span> →{' '}
-                                                        <span className="font-medium text-slate-900">{c.new ?? 'blank'}</span>
+                                                        {c.note ? (
+                                                            <>
+                                                                {c.field}: <span className="font-medium text-slate-900">{c.new}</span>
+                                                            </>
+                                                        ) : (
+                                                            <>
+                                                                {c.field}: <span className="text-slate-400 line-through">{c.old ?? 'blank'}</span> →{' '}
+                                                                <span className="font-medium text-slate-900">{c.new ?? 'blank'}</span>
+                                                            </>
+                                                        )}
                                                     </li>
                                                 ))}
                                             </ul>

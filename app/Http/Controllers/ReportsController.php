@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Enums\Ability;
 use App\Enums\EnrollmentStatus;
 use App\Models\Enrollment;
+use App\Models\RevisionRequest;
 use App\Models\SchoolYear;
 use App\Models\User;
 use App\Services\Reports\AnalyticsReport;
@@ -52,6 +53,7 @@ class ReportsController extends Controller
                     ['label' => 'Learners with disability', 'total' => $current['overview']['pwd']],
                 ],
             ] : null,
+            'barangays' => Inertia::defer(fn () => $year ? $analytics->byBarangay($year) : [], 'trends'),
             'attention' => Inertia::defer(fn () => $year ? $this->attention($year, $user, $metrics) : [], 'attention'),
             'rates' => Inertia::defer(fn () => $year && $user->hasAbility(Ability::ViewMetrics) ? $metrics->forYear($year) : null, 'attention'),
         ]);
@@ -87,6 +89,7 @@ class ReportsController extends Controller
             ]],
             'By grade and strand' => [['Grade', 'Strand', 'Male', 'Female', 'Total'],
                 collect($analytics->byGradeAndStrand($year))->map(fn ($x) => ["Grade {$x['grade']}", $x['strand'] ?? '—', $x['male'], $x['female'], $x['total']])],
+            'Barangay' => [['Barangay', 'Total'], collect($analytics->byBarangay($year, 1000))->map(fn ($b) => [$b['label'], $b['total']])],
             'Type of learner' => [['Type of learner', 'Total'], collect($r['by_learner_type'])->map(fn ($t) => [$t['label'], $t['total']])],
             'Inclusion' => [['Group', 'Total'], [
                 ['Indigenous Peoples (IP)', $r['overview']['indigenous']], ['4Ps beneficiaries', $r['overview']['four_ps']], ['Learners with disability', $r['overview']['pwd']],
@@ -145,9 +148,9 @@ class ReportsController extends Controller
 
         return [
             [
-                'label' => 'Waiting for review',
-                'count' => Enrollment::where('school_year_id', $year->id)->where('status', EnrollmentStatus::Pending)->count(),
-                'href' => $user->hasAbility(Ability::ReviewEnrollments) ? route('reviews.index') : null,
+                'label' => 'Change requests waiting',
+                'count' => RevisionRequest::where('status', RevisionRequest::PENDING)->count(),
+                'href' => $user->hasAbility(Ability::EditEnrollments) ? route('change-requests.index') : null,
             ],
             [
                 'label' => 'Enrolled with incomplete documents',

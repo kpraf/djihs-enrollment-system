@@ -10,6 +10,7 @@ class UpdateEnrollmentRequest extends LearnerRequest
             ...parent::rules(),
             'student_version' => ['required', 'integer'],
             'enrollment_version' => ['required', 'integer'],
+            'correction_reason' => ['nullable', 'string', 'max:255'],
         ];
     }
 }

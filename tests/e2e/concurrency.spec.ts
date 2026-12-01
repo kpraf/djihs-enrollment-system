@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { countInList, fillEnrollmentForm, postAs, staffBrowser, tag, uniqueLrn } from './helpers';
+import { clearSection, countInList, encode, fillEnrollmentForm, postAs, sectionPage, staffBrowser, submitEnrollment, tag, uniqueLrn } from './helpers';
 
 /**
  * Several staff using the system at the same time, against PostgreSQL
@@ -16,14 +16,12 @@ test('two encoders submit the same new learner at the same moment: one record, o
         await fillEnrollmentForm(page, { lrn, last: 'Villanueva', first: `Carlo ${tag(lrn)}`, sex: 'male' });
     }
 
-    // Both press Submit together.
-    await Promise.all([
-        a.page.getByRole('button', { name: 'Submit Enrollment' }).click(),
-        b.page.getByRole('button', { name: 'Submit Enrollment' }).click(),
-    ]);
+    // Both check the details, then confirm together.
+    for (const { page } of [a, b]) await page.getByRole('button', { name: 'Submit Enrollment' }).click();
+    await Promise.all([a, b].map(({ page }) => page.getByRole('dialog').getByRole('button', { name: 'Yes, enroll this learner' }).click()));
 
     const outcome = async (page: typeof a.page) => {
-        const saved = page.getByRole('status').filter({ hasText: `Submitted VILLANUEVA, CARLO ${tag(lrn)}` });
+        const saved = page.getByRole('status').filter({ hasText: `Enrolled VILLANUEVA, CARLO ${tag(lrn)}` });
         const refused = page.getByText(/(Someone else just enrolled this learner|already encoded for school year)/);
         await expect(saved.or(refused)).toBeVisible();
         return (await saved.count()) > 0 ? 'saved' : 'refused';
@@ -85,8 +83,8 @@ test('two staff edit the same learner: the second save is refused instead of ove
 
     await a.page.goto('/enrollments/create');
     await fillEnrollmentForm(a.page, { lrn, last: 'Mendoza', first: `Grace ${tag(lrn)}` });
-    await a.page.getByRole('button', { name: 'Submit Enrollment' }).click();
-    await expect(a.page.getByRole('status').filter({ hasText: `Submitted MENDOZA, GRACE ${tag(lrn)}` })).toBeVisible();
+    await submitEnrollment(a.page);
+    await expect(a.page.getByRole('status').filter({ hasText: `Enrolled MENDOZA, GRACE ${tag(lrn)}` })).toBeVisible();
 
     await a.page.goto(`/enrollments?search=${lrn}`);
     await a.page.getByRole('link', { name: `MENDOZA, GRACE ${tag(lrn)}`, exact: true }).click();
@@ -124,18 +122,16 @@ test('two staff re-enroll the same old student at once: enrolled once', async ({
     // An existing learner from earlier, enrolled once.
     await a.page.goto('/enrollments/create');
     await fillEnrollmentForm(a.page, { lrn, last: 'Aquino', first: `Benjie ${tag(lrn)}`, sex: 'male' });
-    await a.page.getByRole('button', { name: 'Submit Enrollment' }).click();
-    await expect(a.page.getByRole('status').filter({ hasText: `Submitted AQUINO, BENJIE ${tag(lrn)}` })).toBeVisible();
+    await submitEnrollment(a.page);
+    await expect(a.page.getByRole('status').filter({ hasText: `Enrolled AQUINO, BENJIE ${tag(lrn)}` })).toBeVisible();
 
     // Both try again at the same time, for example from two enrollment desks.
     for (const { page } of [a, b]) {
         await page.goto('/enrollments/create');
         await fillEnrollmentForm(page, { lrn, last: 'Aquino', first: `Benjie ${tag(lrn)}`, sex: 'male', grade: '12' });
     }
-    await Promise.all([
-        a.page.getByRole('button', { name: 'Submit Enrollment' }).click(),
-        b.page.getByRole('button', { name: 'Submit Enrollment' }).click(),
-    ]);
+    for (const { page } of [a, b]) await page.getByRole('button', { name: 'Submit Enrollment' }).click();
+    await Promise.all([a, b].map(({ page }) => page.getByRole('dialog').getByRole('button', { name: 'Yes, enroll this learner' }).click()));
 
     for (const { page } of [a, b]) {
         await expect(page.getByText(/already encoded for school year|Someone else just enrolled/)).toBeVisible();
@@ -144,4 +140,35 @@ test('two staff re-enroll the same old student at once: enrolled once', async ({
 
     await a.context.close();
     await b.context.close();
+});
+
+test('two encoders take the last seat in a section at the same moment: it never overfills', async ({ browser }) => {
+    const a = await staffBrowser(browser, 'registrar');
+    const b = await staffBrowser(browser, 'registrar2');
+    const key = await staffBrowser(browser, 'keyteacher');
+
+    // Integrity seats 2. One learner takes a seat, leaving one.
+    await clearSection(key, 'Integrity');
+    await encode(a.page, { lrn: uniqueLrn(), last: 'Upuan', first: `Una ${tag(uniqueLrn())}` });
+
+    const lrns = [uniqueLrn(), uniqueLrn()];
+    for (const [i, { page }] of [a, b].entries()) {
+        await page.goto('/enrollments/create');
+        await fillEnrollmentForm(page, { lrn: lrns[i], last: 'Upuan', first: `Huli ${tag(lrns[i])}` });
+        await page.getByRole('button', { name: 'Submit Enrollment' }).click();
+    }
+    await Promise.all([a, b].map(({ page }) => page.getByRole('dialog').getByRole('button', { name: 'Yes, enroll this learner' }).click()));
+
+    const placed = a.page.getByRole('status').filter({ hasText: 'in Grade 11 - HUMSS - Integrity.' });
+    const waiting = (p: typeof a.page) => p.getByRole('status').filter({ hasText: 'No section has a free seat yet' });
+    await expect(placed.or(waiting(a.page))).toBeVisible();
+    await expect(b.page.getByRole('status').filter({ hasText: 'Enrolled UPUAN' })).toBeVisible();
+
+    const integrity = (await sectionPage(key)).sections.find((s) => s.name === 'Integrity')!;
+    expect(integrity.learners).toHaveLength(2);
+    expect(integrity.learners.length).toBeLessThanOrEqual(integrity.capacity);
+
+    await a.context.close();
+    await b.context.close();
+    await key.context.close();
 });

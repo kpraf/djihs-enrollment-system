@@ -14,7 +14,7 @@ This guide lists what the software does for you and what the school still has to
 | **Give each person only what their work needs** (proportionality) | Each role sees only its own pages. For example, a subject teacher sees only the learners in their classes, and only administrators can download a full backup. |
 | **Keep a record of who did what** (accountability) | The audit log records every change, every time someone opens a learner's record, and every download of personal data: class lists, SF1, backups, the user list and the audit log itself. Use **Activity → Views and downloads only** to see access alone. |
 | **Right of access** | **Learner Data Record** on any learner's page prints everything the system holds about that learner, including who changed it and who viewed or downloaded it. |
-| **Right to correction** | Staff correct records directly, or advisers request a change that the registrar approves. Every correction is logged. |
+| **Right to correction** | Staff correct records directly, or advisers request a change that the Registrar approves. The LRN, name, birth date and sex are checked before enrolling and locked after; only the Registrar corrects them, with a reason kept in the audit log. Every correction is logged. |
 | **Security** | Individual accounts, passwords that must be changed at first sign-in, limited sign-in attempts, automatic sign-out after 30 idle minutes, https on Render, and no passwords in backups or logs. |
 
 ## What the school must do

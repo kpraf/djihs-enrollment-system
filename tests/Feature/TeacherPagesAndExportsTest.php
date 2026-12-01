@@ -91,7 +91,7 @@ class TeacherPagesAndExportsTest extends TestCase
     {
         $this->seat(30, ['sex' => Sex::Male, 'is_4ps_beneficiary' => true]);
         $this->seat(15, ['sex' => Sex::Female]);
-        Enrollment::factory()->create(['school_year_id' => $this->year->id, 'grade_level' => 11, 'strand_id' => $this->section->strand_id, 'section_id' => $this->section->id, 'status' => EnrollmentStatus::Pending]);
+        Enrollment::factory()->create(['school_year_id' => $this->year->id, 'grade_level' => 11, 'strand_id' => $this->section->strand_id, 'section_id' => $this->section->id, 'status' => EnrollmentStatus::Cancelled]);
 
         $response = $this->actingAs($this->adviser)->get("/sections/{$this->section->id}/sf1")->assertOk();
         $sheet = IOFactory::load($response->baseResponse->getFile()->getPathname())->getActiveSheet();
@@ -106,7 +106,7 @@ class TeacherPagesAndExportsTest extends TestCase
         // Four extra rows were inserted, so the totals moved from row 53 to 57.
         $this->assertSame(30, $sheet->getCell('R57')->getValue());
         $this->assertSame(15, $sheet->getCell('R58')->getValue());
-        $this->assertSame(45, $sheet->getCell('R59')->getValue(), 'Pending learners are not on SF1.');
+        $this->assertSame(45, $sheet->getCell('R59')->getValue(), 'Cancelled learners are not on SF1.');
     }
 
     public function test_sf8_grades_each_learner_on_their_own_who_chart_and_keeps_the_logos(): void

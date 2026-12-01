@@ -14,11 +14,12 @@ enum Ability: string
     case ManageSchoolYears = 'manage-school-years';
     case ManageSections = 'manage-sections';
     case EncodeEnrollments = 'encode-enrollments';
-    case ReviewEnrollments = 'review-enrollments';
     /** Edit learner records directly and change their status. */
     case EditEnrollments = 'edit-enrollments';
     /** Propose edits that someone with EditEnrollments approves. */
     case RequestRevisions = 'request-revisions';
+    /** Change the details that identify a learner: LRN, name, birth date, sex. */
+    case CorrectIdentity = 'correct-identity';
     case ManageDocuments = 'manage-documents';
     case ImportEnrollments = 'import-enrollments';
     case ViewEnrollments = 'view-enrollments';
@@ -36,10 +37,10 @@ enum Ability: string
         return match ($this) {
             self::EncodeEnrollments => 'Encode new enrollments',
             self::ImportEnrollments => 'Import learners from Excel or CSV',
-            self::ReviewEnrollments => 'Review and approve enrollments',
             self::ViewEnrollments => 'Search and view learner records',
             self::EditEnrollments => 'Edit learner records, approve change requests and record dropouts',
             self::RequestRevisions => 'Ask for changes to learner records (approved by someone who can edit them)',
+            self::CorrectIdentity => 'Correct a learner\'s LRN, name, birth date or sex (with a reason)',
             self::ManageDocuments => 'Check off submitted documents',
             self::ManageSections => 'Manage sections and strands, and place learners in sections',
             self::ViewOwnSection => 'Open My Section (their advisory class)',
@@ -58,8 +59,8 @@ enum Ability: string
     public function group(): string
     {
         return match ($this) {
-            self::EncodeEnrollments, self::ImportEnrollments, self::ReviewEnrollments => 'Enrollment',
-            self::ViewEnrollments, self::EditEnrollments, self::RequestRevisions, self::ManageDocuments => 'Learner records',
+            self::EncodeEnrollments, self::ImportEnrollments => 'Enrollment',
+            self::ViewEnrollments, self::EditEnrollments, self::CorrectIdentity, self::RequestRevisions, self::ManageDocuments => 'Learner records',
             self::ManageSections => 'Sections',
             self::ViewOwnSection, self::ViewOwnClasses => 'Teaching',
             self::ViewReports, self::ViewAnalytics, self::ViewMetrics => 'Reports',
@@ -73,6 +74,7 @@ enum Ability: string
         return match ($this) {
             self::ViewOwnSection => 'Only shows something for a teacher set as a section\'s adviser.',
             self::ViewOwnClasses => 'Only shows something for a teacher assigned to teach a subject.',
+            self::CorrectIdentity => 'These are checked before saving and locked after; correct them only from a document such as the PSA birth certificate.',
             default => null,
         };
     }

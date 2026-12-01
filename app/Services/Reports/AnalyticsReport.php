@@ -52,6 +52,47 @@ class AnalyticsReport
     }
 
     /**
+     * Enrolled learners by the barangay they live in, most first, so the
+     * school sees where its learners come from. The same barangay name in two
+     * towns is two places, so the town is part of the label. Past the top
+     * few, the rest are added up as "Other barangays".
+     *
+     * @return list<array{label: string, total: int}>
+     */
+    public function byBarangay(SchoolYear $year, int $top = 10): array
+    {
+        // Grouped as typed, then joined up in PHP: the database's upper() doesn't change ñ everywhere.
+        $rows = Enrollment::query()
+            ->join('students', 'students.id', '=', 'enrollments.student_id')
+            ->where('enrollments.school_year_id', $year->id)
+            ->where('enrollments.status', EnrollmentStatus::Enrolled)
+            ->selectRaw('students.barangay, students.municipality, count(*) as n')
+            ->groupBy('students.barangay', 'students.municipality')
+            ->get()
+            ->groupBy(function ($r) {
+                $barangay = mb_strtoupper(trim((string) $r->barangay));
+                $town = mb_strtoupper(trim((string) $r->municipality));
+
+                return $barangay === '' ? 'Not recorded' : ($town === '' ? $barangay : "{$barangay}, {$town}");
+            })
+            ->map(fn (Collection $g, string $label) => ['label' => $label, 'total' => (int) $g->sum('n')])
+            ->sortBy([['total', 'desc'], ['label', 'asc']])
+            ->values();
+
+        $missing = $rows->firstWhere('label', 'Not recorded');
+        $named = $rows->where('label', '!==', 'Not recorded')->values();
+        $list = $named->take($top)->all();
+        if ($named->count() > $top) {
+            $list[] = ['label' => 'Other barangays ('.($named->count() - $top).')', 'total' => (int) $named->slice($top)->sum('total')];
+        }
+        if ($missing) {
+            $list[] = $missing;
+        }
+
+        return $list;
+    }
+
+    /**
      * Enrolled learners per school year, oldest first.
      *
      * @return list<array<string, mixed>>

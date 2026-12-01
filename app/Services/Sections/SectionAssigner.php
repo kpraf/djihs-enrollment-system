@@ -36,6 +36,39 @@ class SectionAssigner
         });
     }
 
+    /**
+     * First come, first served: puts a newly enrolled learner in the first
+     * section of their grade (and strand) that still has a seat, in the
+     * order the sections were created. Returns the section, or null when
+     * none has room, so the Key Teacher places them later.
+     *
+     * The matching sections are locked while seats are counted, so two
+     * encoders saving at the same moment can't both take the last seat.
+     */
+    public function place(Enrollment $enrollment): ?Section
+    {
+        if ($enrollment->status !== EnrollmentStatus::Enrolled || $enrollment->section_id !== null) {
+            return null;
+        }
+
+        return DB::transaction(function () use ($enrollment) {
+            $sections = Section::where('school_year_id', $enrollment->school_year_id)
+                ->where('grade_level', $enrollment->grade_level)
+                ->where('is_active', true)
+                ->where(fn ($q) => $q->whereNull('strand_id')->orWhere('strand_id', $enrollment->strand_id))
+                ->orderBy('id')
+                ->lockForUpdate()
+                ->get();
+
+            $section = $sections->first(fn (Section $s) => $this->filled($s) < $s->capacity);
+            if ($section) {
+                $enrollment->update(['section_id' => $section->id]);
+            }
+
+            return $section;
+        });
+    }
+
     public function unassign(Enrollment $enrollment): void
     {
         $enrollment->update(['section_id' => null]);

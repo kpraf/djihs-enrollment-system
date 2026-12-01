@@ -22,23 +22,25 @@ The interface keeps the look of the original DJIHS pages: the green sidebar, the
 
 - **Sign-in with a username.** Staff accounts are created by an administrator. There is no public sign-up. New and reset accounts get a temporary password, shown once, that must be changed at first sign-in.
 - **Permissions enforced on the server.** Every page and action checks the user's role on the server, not just in the browser.
-- **New Enrollment.** The legacy enrollment form. Typing a 12-digit LRN immediately says whether the learner is new, already in the system, or already enrolled this year.
+- **New Enrollment.** The legacy enrollment form. Typing a 12-digit LRN immediately says whether the learner is new, returning, or already enrolled this year. For a learner from last school year it fills in their details and the next grade (Grade 7 → 8, …, Grade 11 → 12 in the same strand); choosing Repeater keeps last year's grade.
+- **Check, then enroll.** Submit Enrollment first shows the details to compare with the PSA birth certificate or report card. Confirming enrolls the learner at once; there is no separate approval step.
+- **Locked identity.** After enrollment the LRN, name, birth date and sex can't be edited. Only the Registrar can correct them, with a reason that goes to the audit log beside the old and new values.
 - **Safe with many encoders at once.** The same learner cannot be enrolled twice, even when two staff press Submit at the same moment. A learner with the same name and birth date under another LRN must be confirmed as a different person. Two people editing one record cannot overwrite each other: the later save is refused and shows the latest version.
 - **Student Management.** Search by any part of the name or LRN, filter, view a learner with their full change history, edit, cancel and restore.
 - **Larger text.** Three text sizes for staff who find small text hard to read, available on every page and the sign-in page, and saved to each account.
 - **Dashboard.** Rebuilds the workbook's MONITORING and DAILY_MONITORING tabs: counts per grade and strand by sex, learner type, Indigenous Peoples and 4Ps, track subtotals, Grade 10 retention, and learners encoded per day.
-- **Spreadsheet import.** Upload the school's workbook (.xlsx) or a CSV, review problems row by row, then import. Re-importing updates learners instead of duplicating them. Blank Excel and CSV templates are provided. An LRN that Excel shortened to a form like 1.60645E+11 is flagged, not saved wrong.
-- **Review Enrollments.** Every submission from the form waits as Pending until a registrar, ICT coordinator or adviser approves or rejects it, one at a time or all at once. If two reviewers decide on the same learner at the same moment, only the first decision counts and the other is told who decided.
-- **Revision requests.** Advisers don't edit an approved record directly. They send the change with a reason, and the registrar approves it from Review Enrollments. A request is refused if the record changed after it was sent.
+- **Spreadsheet import.** Upload the school's workbook (.xlsx) or a CSV, check problems row by row, then import. Re-importing updates learners instead of duplicating them. Two templates: **New learners** (the school's full encoding sheet, also used to move the existing workbook in) and **Returning learners** (just the LRN; the grade moves up by itself). A suffix typed inside the name ("DELA CRUZ JR.") is moved to its own field for SF1. An LRN that Excel shortened to a form like 1.60645E+11 is flagged, not saved wrong.
+- **Change requests.** Advisers don't edit a record directly. They send the change with a reason, and the Registrar approves it on Change Requests. A request is refused if the record changed after it was sent. The LRN, name, birth date and sex can't be requested.
 - **Document checklist.** PSA or local birth certificate, report card, Form 137, good moral and transfer certificate, per learner. Student Management can list learners with missing documents.
 - **Dropped and transferred out.** Change Status marks a learner Cancelled, Dropped or Transferred Out, with a reason, and frees their seat. Restore brings them back.
-- **Strands, sections and sectioning.** Key teachers manage strands and sections, set capacity and advisers, assign subject teachers, and place learners by hand or automatically (first come, first served). A full section cannot be overfilled, even by two people at once.
+- **Automatic sectioning.** Each learner is placed in the first section of their grade (and strand) with a free seat as soon as they are enrolled, first come, first served, from the form, an import or a restore. A full section cannot be overfilled, even by two encoders at once. When no section has room the learner waits, and the Key Teacher places them.
+- **Strands and sections.** Key teachers manage strands and sections, set capacity (40 by default) and advisers, assign subject teachers, and move a learner to another section for special cases.
 - **School years.** Add, activate and archive school years, and open or close enrollment.
 - **My Section and My Students.** Advisers see their class list with SF1, CSV and Excel downloads and a printable list. Subject teachers see the learners in the classes they teach.
-- **Reports.** One page that reads top to bottom: this year at a glance with the change from another year, learners by grade and strand (the workbook's MONITORING tab), enrollment trends overall and per strand, learner types and inclusion, and what needs attention, each linking to the list behind it. Administrators also see the DepEd rates: transition, promotion, retention and dropout. CSV and Excel downloads. The old `/analytics` and `/metrics` addresses lead here.
-- **Role dashboards.** Each role sees its own summary: pending reviews, its sections, section fill, classes taught, or system status.
+- **Reports.** One page that reads top to bottom: this year at a glance with the change from another year, learners by grade and strand (the workbook's MONITORING tab), enrollment trends overall and per strand, learner types and inclusion, where learners live by barangay, and what needs attention, each linking to the list behind it. Administrators also see the DepEd rates: transition, promotion, retention and dropout. CSV and Excel downloads. The old `/analytics` and `/metrics` addresses lead here.
+- **Role dashboards.** Each role sees its own summary: recently enrolled and learners without a section, its sections, section fill, classes taught, or system status. Learners by barangay are on the dashboard too.
 - **Data privacy.** A privacy notice for parents, a staff confidentiality agreement, logging of who viewed or downloaded personal data, and a printable record of everything held about a learner. See [Data privacy](#data-privacy).
-- **User accounts, audit log and backup.** Create, edit, deactivate and reset accounts, and download the list. Every change is recorded with who made it and shown in readable form. Download the audit log, a blank encoding template, or a full backup as a ZIP of CSV files. Passwords are never logged or backed up.
+- **User accounts, audit log and backup.** Create, edit, deactivate and reset accounts, and download the list. Every change is recorded with who made it and shown in readable form; only the Administrator opens the audit log. Download the audit log, a blank encoding template, or a full backup as a ZIP of CSV files. Passwords are never logged or backed up.
 
 ## Data model
 
@@ -61,7 +63,7 @@ These legacy tables were folded in:
 - **Grade levels** became a fixed list in code.
 - **Parent and guardian** columns moved onto `students`, because the school records one legal guardian.
 - **Section assignments** became `enrollments.section_id`.
-- **Enrollment status history** lives on `enrollments` (who reviewed it, who changed the status, and why) plus the audit log.
+- **Enrollment status history** lives on `enrollments` (who changed the status, and why) plus the audit log.
 
 ## Roles
 
@@ -77,8 +79,8 @@ Default permissions:
 | Manage school years | ✓ | ✓ | | | | |
 | Manage strands, sections and sectioning | ✓ | | | ✓ | | |
 | Encode enrollments | ✓ | ✓ | ✓ | | ✓ | |
-| Review (approve or reject) enrollments | ✓ | ✓ | ✓ | | ✓ | |
-| Edit enrollments directly | ✓ | ✓ | ✓ | | | |
+| Edit enrollments and approve change requests | ✓ | ✓ | ✓ | | | |
+| Correct LRN, name, birth date or sex (with a reason) | ✓ | | ✓ | | | |
 | Request changes for approval | ✓ | | | | ✓ | |
 | Document checklist | ✓ | ✓ | ✓ | | ✓ | |
 | Import the spreadsheet | ✓ | ✓ | ✓ | | | |
@@ -88,7 +90,7 @@ Default permissions:
 | Dashboard reports | ✓ | ✓ | ✓ | ✓ | ✓ | |
 | Reports | ✓ | | ✓ | | | |
 | DepEd rates on Reports | ✓ | | | | | |
-| Audit log | ✓ | ✓ | ✓ | | | |
+| Audit log | ✓ | | | | | |
 | Backup | ✓ | ✓ | | | | |
 | Roles and permissions | ✓ | | | | | |
 
@@ -182,8 +184,8 @@ npx tsc --noEmit && npx eslint resources/js && vendor/bin/pint --test
 
 ## Tests
 
-- **Feature tests** (145) cover permissions, validation, duplicate prevention, edit conflicts, the review workflow, revision requests, documents, sections, school years, teacher pages, exports, reports, the importer and the audit log. CI runs them on both SQLite and PostgreSQL.
-- **Browser tests** (42) in [`tests/e2e`](tests/e2e) drive Chromium against a real server and PostgreSQL. They include staff submitting the same learner at the same moment, ten simultaneous submissions, two people editing one record, two reviewers deciding on one learner at once, two people racing for the last seat in a section, an adviser's change approved by the registrar, SF1 and CSV downloads, the spreadsheet import, text size and phone layouts. See [`tests/e2e/README.md`](tests/e2e/README.md).
+- **Feature tests** (187) cover permissions, validation, duplicate prevention, edit conflicts, enrolling after the double-check, returning learners moving up a grade, automatic sectioning, locked identity details, change requests, documents, sections, school years, teacher pages, exports, reports, both import templates and the audit log. CI runs them on both SQLite and PostgreSQL.
+- **Browser tests** (50) in [`tests/e2e`](tests/e2e) drive Chromium against a real server and PostgreSQL. They include staff submitting the same learner at the same moment, ten simultaneous submissions, two people editing one record, two encoders taking the last seat in a section at once, two people racing for the last seat by hand, a returning learner filled in from their LRN, the locked identity details, an adviser's change approved by the registrar, SF1 and CSV downloads, the spreadsheet import, text size and phone layouts. See [`tests/e2e/README.md`](tests/e2e/README.md).
 
 ```bash
 npm run test:e2e
@@ -191,7 +193,7 @@ npm run test:e2e
 
 ## Diagrams
 
-[`docs/diagrams`](docs/diagrams) has thirteen figures in standard notations: system architecture (three-tier), context diagram and level 1 data flow diagram (Gane & Sarson), UML activity and state machine diagrams, a crow's foot ERD, an old-versus-new comparison, a UML use case diagram, a UML deployment diagram, and UML sequence diagrams for encoding, review, import and sign-in. Each is a PNG and an SVG, and all are in one PDF. `docs/diagrams/generate.py` redraws them.
+[`docs/diagrams`](docs/diagrams) has thirteen figures in standard notations: system architecture (three-tier), context diagram and level 1 data flow diagram (Gane & Sarson), UML activity and state machine diagrams, a crow's foot ERD, an old-versus-new comparison, a UML use case diagram, a UML deployment diagram, and UML sequence diagrams for encoding, two encoders taking the last seat in a section, import and sign-in. Each is a PNG and an SVG, and all are in one PDF. `docs/diagrams/generate.py` redraws them.
 
 ## Testing with real users
 

@@ -6,41 +6,18 @@ use App\Enums\EnrollmentStatus;
 use App\Exceptions\StaleRecordException;
 use App\Models\Enrollment;
 use App\Models\User;
+use App\Services\Sections\SectionAssigner;
 use Illuminate\Support\Facades\DB;
 
 /**
  * Every status change of an enrollment, in one place.
  *
  * Each change locks the row and checks the current status first, so two
- * reviewers clicking "Approve" on the same learner, or one approving while
- * another rejects, cannot both succeed.
+ * staff changing the same learner's status at once cannot both succeed.
  */
 class EnrollmentWorkflow
 {
-    public function approve(Enrollment $enrollment, User $by): Enrollment
-    {
-        return $this->transition($enrollment->id, [EnrollmentStatus::Pending], function (Enrollment $e) use ($by) {
-            $e->fill([
-                'status' => EnrollmentStatus::Enrolled,
-                'reviewed_by' => $by->id,
-                'reviewed_at' => now(),
-            ]);
-        });
-    }
-
-    public function reject(Enrollment $enrollment, User $by, string $reason): Enrollment
-    {
-        return $this->transition($enrollment->id, [EnrollmentStatus::Pending], function (Enrollment $e) use ($by, $reason) {
-            $e->fill([
-                'status' => EnrollmentStatus::Rejected,
-                'reviewed_by' => $by->id,
-                'reviewed_at' => now(),
-                'status_changed_by' => $by->id,
-                'status_changed_at' => now(),
-                'status_reason' => $reason,
-            ]);
-        });
-    }
+    public function __construct(private SectionAssigner $sections) {}
 
     /**
      * Cancelled, dropped or transferred out. The learner also leaves their
@@ -50,7 +27,7 @@ class EnrollmentWorkflow
     {
         abort_unless(in_array($status, EnrollmentStatus::leaving(), true), 422);
 
-        return $this->transition($enrollment->id, [EnrollmentStatus::Enrolled, EnrollmentStatus::Pending], function (Enrollment $e) use ($by, $status, $reason) {
+        return $this->transition($enrollment->id, [EnrollmentStatus::Enrolled], function (Enrollment $e) use ($by, $status, $reason) {
             $e->fill([
                 'status' => $status,
                 'section_id' => null,
@@ -62,18 +39,22 @@ class EnrollmentWorkflow
     }
 
     /**
-     * Back to enrolled after leaving, or back to pending after a rejection.
+     * Back to enrolled after leaving. The learner gets a seat again in the
+     * first section with room, as on enrollment.
      */
     public function restore(Enrollment $enrollment, User $by, int $expectedVersion): Enrollment
     {
-        return $this->transition($enrollment->id, [EnrollmentStatus::Rejected, ...EnrollmentStatus::leaving()], function (Enrollment $e) use ($by) {
+        $restored = $this->transition($enrollment->id, EnrollmentStatus::leaving(), function (Enrollment $e) use ($by) {
             $e->fill([
-                'status' => $e->status === EnrollmentStatus::Rejected ? EnrollmentStatus::Pending : EnrollmentStatus::Enrolled,
+                'status' => EnrollmentStatus::Enrolled,
                 'status_changed_by' => $by->id,
                 'status_changed_at' => now(),
                 'status_reason' => null,
             ]);
         }, $expectedVersion);
+        $this->sections->place($restored);
+
+        return $restored;
     }
 
     /**
@@ -85,14 +66,14 @@ class EnrollmentWorkflow
     private function transition(int $id, array $from, callable $apply, ?int $expectedVersion = null): Enrollment
     {
         return DB::transaction(function () use ($id, $from, $apply, $expectedVersion) {
-            $e = Enrollment::with('reviewer:id,first_name,last_name', 'statusChanger:id,first_name,last_name')->lockForUpdate()->findOrFail($id);
+            $e = Enrollment::with('statusChanger:id,first_name,last_name')->lockForUpdate()->findOrFail($id);
 
             if ($expectedVersion !== null && $e->lock_version !== $expectedVersion) {
                 throw new StaleRecordException;
             }
 
             if (! in_array($e->status, $from, true)) {
-                $who = $e->statusChanger?->name ?? $e->reviewer?->name;
+                $who = $e->statusChanger?->name;
                 throw new StaleRecordException('This enrollment is already '.strtolower($e->status->label()).($who ? " (by {$who})" : '').'. Nothing was changed.');
             }
 

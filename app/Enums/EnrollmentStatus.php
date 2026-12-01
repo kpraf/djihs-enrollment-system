@@ -3,16 +3,13 @@
 namespace App\Enums;
 
 /**
- * Pending: encoded on the form, waiting for review.
- * Enrolled: approved (or imported from the school's sheet). Only these count in reports.
- * Rejected: refused at review; can be corrected and submitted again.
+ * Enrolled: saved on the form after the encoder double-checked it, or
+ * imported from the school's sheet. Only these count in reports.
  * Cancelled, Dropped, Transferred out: the learner left after enrolling.
  */
 enum EnrollmentStatus: string
 {
-    case Pending = 'pending';
     case Enrolled = 'enrolled';
-    case Rejected = 'rejected';
     case Cancelled = 'cancelled';
     case Dropped = 'dropped';
     case TransferredOut = 'transferred_out';
@@ -20,9 +17,7 @@ enum EnrollmentStatus: string
     public function label(): string
     {
         return match ($this) {
-            self::Pending => 'Pending',
             self::Enrolled => 'Enrolled',
-            self::Rejected => 'Rejected',
             self::Cancelled => 'Cancelled',
             self::Dropped => 'Dropped',
             self::TransferredOut => 'Transferred Out',

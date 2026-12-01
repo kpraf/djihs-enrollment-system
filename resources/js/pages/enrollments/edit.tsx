@@ -10,10 +10,12 @@ export default function EditEnrollment({
     enrollment,
     options,
     asRevision,
+    canCorrectIdentity,
 }: {
     enrollment: EnrollmentRecord;
     options: FormOptions;
     asRevision: boolean;
+    canCorrectIdentity: boolean;
 }) {
     const initial = useMemo<Partial<LearnerForm>>(
         () => ({
@@ -46,6 +48,7 @@ export default function EditEnrollment({
                 cancelHref={route('enrollments.show', enrollment.id)}
                 asRevision={asRevision}
                 section={enrollment.section}
+                canCorrectIdentity={canCorrectIdentity && !asRevision}
             />
         </AppLayout>
     );

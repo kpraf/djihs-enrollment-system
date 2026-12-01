@@ -1,6 +1,7 @@
 import { ConfirmDialog } from '@/components/confirm-dialog';
 import { Field, InputError, SelectInput, TextInput, YesNo } from '@/components/form';
 import { Icon } from '@/components/icon';
+import { Modal } from '@/components/modal';
 import { BusyLabel, Spinner } from '@/components/spinner';
 import { describeDate, formatWhileTyping, parseTypedDate, toTypedDate } from '@/lib/typed-date';
 import { cn } from '@/lib/utils';
@@ -8,9 +9,23 @@ import { Link, useForm } from '@inertiajs/react';
 import { FormEventHandler, useEffect, useMemo, useRef, useState } from 'react';
 import { emptyLearner, learnerTypeChoices, toFormValues, type FormOptions, type LearnerForm } from './types';
 
+interface Previous {
+    school_year: string;
+    grade_level: number;
+    strand_id: number | null;
+    strand: string | null;
+    status: string;
+    next_grade: number | null;
+    next_strand_id: number | null;
+    learner_type: string;
+    note: string;
+}
+
 interface LookupResult {
     student: (Record<string, unknown> & { full_name: string }) | null;
     enrollment: { id: number; summary: string; status: string } | null;
+    /** Their last school year here, and the grade they move up to. */
+    previous: Previous | null;
 }
 
 interface Props {
@@ -24,6 +39,8 @@ interface Props {
     asRevision?: boolean;
     /** The learner's current section, if any. A new grade or strand takes them out of it. */
     section?: string | null;
+    /** May correct the locked LRN, name, birth date and sex, giving a reason. */
+    canCorrectIdentity?: boolean;
 }
 
 function ageFrom(birthdate: string): string {
@@ -39,7 +56,17 @@ function ageFrom(birthdate: string): string {
 /**
  * The legacy "Student Enrollment" form, used for new enrollments and edits.
  */
-export function EnrollmentForm({ mode, schoolYear, options, initial, action, cancelHref, asRevision = false, section = null }: Props) {
+export function EnrollmentForm({
+    mode,
+    schoolYear,
+    options,
+    initial,
+    action,
+    cancelHref,
+    asRevision = false,
+    section = null,
+    canCorrectIdentity = false,
+}: Props) {
     const start = useMemo(() => ({ ...emptyLearner, ...initial }), [initial]);
     const form = useForm<LearnerForm>(start);
     const { data, setData, errors, processing } = form;
@@ -52,6 +79,10 @@ export function EnrollmentForm({ mode, schoolYear, options, initial, action, can
     const lrnRef = useRef<HTMLInputElement>(null);
     const [confirmSection, setConfirmSection] = useState(false);
     const [confirmReset, setConfirmReset] = useState(false);
+    // The double-check before a new enrollment is saved.
+    const [checking, setChecking] = useState(false);
+    // Edit page: the Registrar has unlocked the LRN, name, birth date and sex to correct them.
+    const [correcting, setCorrecting] = useState(false);
 
     // Server-only error (not a form field): a learner with the same name and birthdate exists.
     const duplicateWarning = (errors as Record<string, string | undefined>).possible_duplicate;
@@ -73,12 +104,27 @@ export function EnrollmentForm({ mode, schoolYear, options, initial, action, can
             .then((result: LookupResult) => {
                 setLookup(result);
                 setLookupState('idle');
+                // A returning learner: fill in what is on record and move them up a grade.
+                if (result.student && !result.enrollment) {
+                    const prev = result.previous;
+                    setKept(false);
+                    setData((d) => ({
+                        ...d,
+                        ...toFormValues(result.student!),
+                        grade_level: prev?.next_grade ? String(prev.next_grade) : d.grade_level,
+                        strand_id: prev?.next_strand_id ? String(prev.next_strand_id) : prev?.next_grade ? '' : d.strand_id,
+                        learner_type: prev?.learner_type ?? 'old_student',
+                        is_irregular: false,
+                    }));
+                }
             })
             .catch((e) => {
                 if (e?.name !== 'AbortError') setLookupState('error');
             });
 
         return () => controller.abort();
+        // setData is stable; re-check only when the LRN changes.
+        // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [data.lrn, mode]);
 
     // After a failed save, bring the first problem into view and put the
@@ -98,13 +144,40 @@ export function EnrollmentForm({ mode, schoolYear, options, initial, action, can
         Boolean(section) &&
         (data.grade_level !== start.grade_level || (isSeniorHigh ? data.strand_id : '') !== (start.strand_id ?? ''));
 
+    // Who the learner is can't be changed once recorded: a returning learner's
+    // details come from their record, and an enrolled learner's are locked.
+    const returning = mode === 'create' && Boolean(lookup?.student && !lookup.enrollment);
+    const identityLocked = mode === 'create' ? returning : !correcting;
+
+    const lock = identityLocked
+        ? { readOnly: true, className: 'bg-slate-100 text-slate-700', title: 'Locked: checked when the learner was enrolled' }
+        : {};
+
     const submit: FormEventHandler = (e) => {
         e.preventDefault();
         if (leavesSection) {
             setConfirmSection(true);
             return;
         }
+        if (mode === 'create') {
+            setChecking(true);
+            return;
+        }
         save();
+    };
+
+    // A repeater stays in the grade they were in; anyone else moves up.
+    const chooseLearnerType = (type: string, irregular: boolean) => {
+        const prev = lookup?.previous;
+        setData((d) => {
+            const next = { ...d, learner_type: type, is_irregular: irregular };
+            if (returning && prev && (type === 'repeater') !== (d.learner_type === 'repeater')) {
+                const grade = type === 'repeater' ? prev.grade_level : prev.next_grade;
+                next.grade_level = grade ? String(grade) : d.grade_level;
+                next.strand_id = type === 'repeater' ? String(prev.strand_id ?? '') : prev.next_strand_id ? String(prev.next_strand_id) : '';
+            }
+            return next;
+        });
     };
 
     const resetForm = () => {
@@ -116,6 +189,7 @@ export function EnrollmentForm({ mode, schoolYear, options, initial, action, can
 
     const save = () => {
         setConfirmSection(false);
+        setChecking(false);
         form.transform((d) => ({ ...d, strand_id: isSeniorHigh ? d.strand_id : '' }));
         form.submit(action.method, action.url, {
             preserveScroll: true,
@@ -129,17 +203,13 @@ export function EnrollmentForm({ mode, schoolYear, options, initial, action, can
                     form.clearErrors();
                     setLookup(null);
                     setKept(Boolean(data.grade_level));
+                    setChecking(false);
                     window.scrollTo({ top: 0, behavior: 'smooth' });
                     // Ready for the next learner's LRN.
                     lrnRef.current?.focus({ preventScroll: true });
                 }
             },
         });
-    };
-
-    const useSavedDetails = () => {
-        if (!lookup?.student) return;
-        setData((d) => ({ ...d, ...toFormValues(lookup.student!), learner_type: d.learner_type || 'old_student' }));
     };
 
     const text = (name: keyof LearnerForm) => ({
@@ -188,6 +258,7 @@ export function EnrollmentForm({ mode, schoolYear, options, initial, action, can
                                     {...p}
                                     ref={lrnRef}
                                     {...text('lrn')}
+                                    {...(mode === 'edit' ? lock : {})}
                                     inputMode="numeric"
                                     maxLength={14}
                                     placeholder="Enter 12-digit LRN"
@@ -197,7 +268,7 @@ export function EnrollmentForm({ mode, schoolYear, options, initial, action, can
                         </Field>
                     </div>
 
-                    {mode === 'create' && <LookupBanner lrn={data.lrn} lookup={lookup} state={lookupState} onUse={useSavedDetails} />}
+                    {mode === 'create' && <LookupBanner lrn={data.lrn} lookup={lookup} state={lookupState} />}
                 </section>
 
                 {/* Type of learner */}
@@ -218,7 +289,7 @@ export function EnrollmentForm({ mode, schoolYear, options, initial, action, can
                                                     className="radio"
                                                     name="learner_type_choice"
                                                     checked={learnerChoice === i}
-                                                    onChange={() => setData((d) => ({ ...d, learner_type: c.type, is_irregular: c.irregular }))}
+                                                    onChange={() => chooseLearnerType(c.type, c.irregular)}
                                                 />
                                                 {c.label}
                                             </label>
@@ -268,28 +339,64 @@ export function EnrollmentForm({ mode, schoolYear, options, initial, action, can
                 {/* Learner's information */}
                 <section className="space-y-4">
                     <h3 className="section-title">Learner&apos;s Information</h3>
+                    {identityLocked && (
+                        <div className="flex flex-wrap items-center gap-3 rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm text-slate-600">
+                            <Icon name="lock" className="text-slate-500" />
+                            <span className="flex-1">
+                                {mode === 'create'
+                                    ? 'The name, birth date and sex are from their record and can’t be changed here.'
+                                    : 'The LRN, name, birth date and sex were checked at enrollment and are locked.'}{' '}
+                                {mode === 'edit' && !canCorrectIdentity && 'Ask the Registrar if one of them is wrong.'}
+                            </span>
+                            {mode === 'edit' && canCorrectIdentity && (
+                                <button type="button" className="btn-outline py-1.5" onClick={() => setCorrecting(true)}>
+                                    <Icon name="edit" /> Correct them
+                                </button>
+                            )}
+                        </div>
+                    )}
+                    {mode === 'edit' && correcting && (
+                        <div className="rounded-lg border border-amber-300 bg-amber-50 p-4" data-error={errors.correction_reason ? true : undefined}>
+                            <p className="text-sm text-amber-900">
+                                You are correcting who this learner is. Check it against a document such as the PSA birth certificate or SF10. The old
+                                and new values and your reason go to the audit log.
+                            </p>
+                            <Field label="Reason for the correction" required error={errors.correction_reason}>
+                                {(p) => (
+                                    <TextInput
+                                        {...p}
+                                        className="bg-white"
+                                        value={data.correction_reason}
+                                        onChange={(e) => setData('correction_reason', e.target.value)}
+                                        placeholder="e.g., Birth date corrected from the PSA birth certificate"
+                                    />
+                                )}
+                            </Field>
+                        </div>
+                    )}
+                    <InputError message={(errors as Record<string, string | undefined>).identity} />
                     <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 md:grid-cols-4">
                         <Field label="Last Name" required error={errors.last_name}>
-                            {(p) => <TextInput {...p} {...text('last_name')} placeholder="e.g., Dela Cruz" autoComplete="off" />}
+                            {(p) => <TextInput {...p} {...text('last_name')} {...lock} placeholder="e.g., Dela Cruz" autoComplete="off" />}
                         </Field>
                         <Field label="Given Name" required error={errors.first_name}>
-                            {(p) => <TextInput {...p} {...text('first_name')} placeholder="e.g., Juan" autoComplete="off" />}
+                            {(p) => <TextInput {...p} {...text('first_name')} {...lock} placeholder="e.g., Juan" autoComplete="off" />}
                         </Field>
                         <Field label="Middle Name" error={errors.middle_name}>
-                            {(p) => <TextInput {...p} {...text('middle_name')} placeholder="e.g., Santos" autoComplete="off" />}
+                            {(p) => <TextInput {...p} {...text('middle_name')} {...lock} placeholder="e.g., Santos" autoComplete="off" />}
                         </Field>
                         <Field label="Suffix" error={errors.extension_name}>
-                            {(p) => <TextInput {...p} {...text('extension_name')} placeholder="e.g., Jr." autoComplete="off" />}
+                            {(p) => <TextInput {...p} {...text('extension_name')} {...lock} placeholder="e.g., Jr." autoComplete="off" />}
                         </Field>
                         <Field label="Birthdate" required error={errors.birthdate} hint={birthdateHint(data.birthdate)}>
-                            {(p) => <BirthdateInput {...p} value={data.birthdate} onChange={(v) => setData('birthdate', v)} />}
+                            {(p) => <BirthdateInput {...p} {...lock} value={data.birthdate} onChange={(v) => setData('birthdate', v)} />}
                         </Field>
                         <Field label="Age">
                             {(p) => <TextInput {...p} value={ageFrom(data.birthdate)} readOnly disabled placeholder="Computed" />}
                         </Field>
                         <Field label="Sex" required error={errors.sex}>
                             {(p) => (
-                                <SelectInput {...p} {...text('sex')}>
+                                <SelectInput {...p} {...text('sex')} disabled={identityLocked}>
                                     <option value="">Select</option>
                                     <option value="male">Male</option>
                                     <option value="female">Female</option>
@@ -502,6 +609,15 @@ export function EnrollmentForm({ mode, schoolYear, options, initial, action, can
                     </BusyLabel>
                 </button>
             </div>
+            <CheckDialog
+                open={checking}
+                data={data}
+                options={options}
+                returning={returning}
+                processing={processing}
+                onClose={() => setChecking(false)}
+                onConfirm={save}
+            />
             <ConfirmDialog
                 open={confirmSection}
                 onClose={() => setConfirmSection(false)}
@@ -580,17 +696,7 @@ function BirthdateInput({
     );
 }
 
-function LookupBanner({
-    lrn,
-    lookup,
-    state,
-    onUse,
-}: {
-    lrn: string;
-    lookup: LookupResult | null;
-    state: 'idle' | 'checking' | 'error';
-    onUse: () => void;
-}) {
+function LookupBanner({ lrn, lookup, state }: { lrn: string; lookup: LookupResult | null; state: 'idle' | 'checking' | 'error' }) {
     if (!/^\d{12}$/.test(lrn)) return null;
 
     if (state === 'checking') {
@@ -620,16 +726,17 @@ function LookupBanner({
     }
 
     if (lookup?.student) {
+        const prev = lookup.previous;
         return (
-            <div className="flex flex-wrap items-center gap-3 rounded-lg border border-blue-200 bg-blue-50 p-4 text-sm text-blue-900">
-                <Icon name="info" className="text-blue-600" />
+            <div className="flex items-start gap-3 rounded-lg border border-blue-200 bg-blue-50 p-4 text-sm text-blue-900" role="status">
+                <Icon name="info" className="mt-px text-blue-600" />
                 <span className="flex-1">
-                    This LRN belongs to <strong>{lookup.student.full_name}</strong>, who is already in the system but not yet enrolled this school
-                    year.
+                    Returning learner: <strong>{lookup.student.full_name}</strong>. {prev?.note}{' '}
+                    {prev?.next_grade
+                        ? `Their details and Grade ${prev.next_grade}${prev.next_strand_id && prev.strand ? ` ${prev.strand}` : ''} are filled in. Check what changed, such as the address or contact number.`
+                        : 'Their details are filled in. Choose the grade to enroll.'}
+                    {prev && prev.next_grade !== prev.grade_level && ` If they are repeating Grade ${prev.grade_level}, choose Repeater below.`}
                 </span>
-                <button type="button" onClick={onUse} className="btn-outline py-1.5">
-                    Use their saved details
-                </button>
             </div>
         );
     }
@@ -638,5 +745,108 @@ function LookupBanner({
         <p className="flex items-center gap-1.5 text-sm text-emerald-700">
             <Icon name="check_circle" /> New learner. No record with this LRN yet.
         </p>
+    );
+}
+
+/**
+ * The double-check before saving: once enrolled, the LRN, name, birth date
+ * and sex are locked, and the learner is placed in a section.
+ */
+function CheckDialog({
+    open,
+    data,
+    options,
+    returning,
+    processing,
+    onClose,
+    onConfirm,
+}: {
+    open: boolean;
+    data: LearnerForm;
+    options: FormOptions;
+    returning: boolean;
+    processing: boolean;
+    onClose: () => void;
+    onConfirm: () => void;
+}) {
+    if (!open) return null;
+    const grade = Number(data.grade_level);
+    const strand = grade >= 11 ? options.strands.find((st) => String(st.id) === data.strand_id) : undefined;
+    const type = learnerTypeChoices.find((c) => c.type === data.learner_type && c.irregular === data.is_irregular);
+    // As it will be saved: names and places in capitals.
+    const up = (v: string) => v.trim().toUpperCase();
+    const name = [data.last_name && `${up(data.last_name)},`, up(data.first_name), up(data.extension_name), up(data.middle_name)]
+        .filter(Boolean)
+        .join(' ');
+    const join = (...parts: string[]) => parts.map(up).filter(Boolean).join(', ');
+    const parent = (who: 'father' | 'mother' | 'guardian') =>
+        join(data[`${who}_last_name`], [data[`${who}_first_name`], data[`${who}_middle_name`]].filter(Boolean).join(' '));
+    // Only a whole date is described; anything else is shown as typed.
+    const birthdate = /^\d{4}-\d{2}-\d{2}$/.test(data.birthdate) ? data.birthdate : '';
+    const age = birthdate ? ageFrom(birthdate) : '';
+
+    const locked: [string, React.ReactNode][] = [
+        ['LRN', <span className="font-mono">{data.lrn || '—'}</span>],
+        ['Name', name || '—'],
+        ['Birth date', birthdate ? `${describeDate(birthdate)}${age ? ` · ${age} years old` : ''}` : data.birthdate || '—'],
+        ['Sex', data.sex ? data.sex[0].toUpperCase() + data.sex.slice(1) : '—'],
+    ];
+    const rest: [string, React.ReactNode][] = [
+        ['Enrolling in', grade ? `Grade ${grade}${strand ? ` · ${strand.code}` : ''}` : '—'],
+        ['Type of learner', type ? `${type.group === 'IRREGULAR' ? 'Irregular · ' : ''}${type.label}` : '—'],
+        ['Address', join(data.house_number, data.street, data.barangay, data.municipality, data.province) || '—'],
+        ['Father', parent('father') || '—'],
+        ['Mother', parent('mother') || '—'],
+        ...(parent('guardian')
+            ? [['Guardian', `${parent('guardian')}${data.guardian_relationship ? ` (${up(data.guardian_relationship)})` : ''}`] as [string, string]]
+            : []),
+        ['Contact number', data.contact_number || '—'],
+    ];
+
+    return (
+        <Modal
+            open={open}
+            onClose={onClose}
+            size="lg"
+            title="Check the details before enrolling"
+            footer={
+                <div className="flex flex-wrap justify-end gap-3">
+                    <button type="button" className="btn-secondary" onClick={onClose} disabled={processing}>
+                        Go back and fix
+                    </button>
+                    <button type="button" className="btn-primary" onClick={onConfirm} disabled={processing}>
+                        <BusyLabel busy={processing} busyText="Enrolling…">
+                            Yes, enroll this learner
+                        </BusyLabel>
+                    </button>
+                </div>
+            }
+        >
+            <p className="mb-4 text-sm text-slate-600">
+                Compare these with the learner&apos;s PSA birth certificate or report card.{' '}
+                {returning
+                    ? 'The name, birth date and sex are from their record.'
+                    : 'After enrolling, the LRN, name, birth date and sex are locked; only the Registrar can correct them.'}
+            </p>
+            <dl className="mb-4 grid grid-cols-1 gap-x-6 gap-y-3 rounded-lg border border-amber-200 bg-amber-50 p-4 sm:grid-cols-2">
+                {locked.map(([label, value]) => (
+                    <div key={label}>
+                        <dt className="flex items-center gap-1 text-xs font-medium text-amber-800">
+                            <Icon name="lock" className="size-3.5" /> {label}
+                        </dt>
+                        <dd className="text-base font-semibold break-words text-slate-900">{value}</dd>
+                    </div>
+                ))}
+            </dl>
+            <dl className="grid grid-cols-1 gap-x-6 gap-y-3 px-1 sm:grid-cols-2">
+                {rest.map(([label, value]) => (
+                    <div key={label}>
+                        <dt className="text-xs font-medium text-slate-500">{label}</dt>
+                        <dd className="text-sm break-words text-slate-900">{value}</dd>
+                    </div>
+                ))}
+            </dl>
+            <p className="mt-4 text-sm text-slate-600">They are placed in the first Grade {grade || '—'} section with a free seat.</p>
+        </Modal>
     );
 }

@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { fillEnrollmentForm, login, tag, uniqueLrn } from './helpers';
+import { fillEnrollmentForm, login, tag, uniqueLrn, submitEnrollment } from './helpers';
 
 /**
  * Found by a simulated registrar encoding ten learners: the things that
@@ -33,8 +33,8 @@ test('the birth date can be typed the way it appears on a certificate', async ({
 test('after a save the cursor is in the LRN box and the grade and strand are kept', async ({ page }) => {
     const lrn = uniqueLrn();
     await fillEnrollmentForm(page, { lrn, last: 'Magbanua', first: `Angel ${tag(lrn)}`, strand: 'ABM' });
-    await page.getByRole('button', { name: 'Submit Enrollment' }).click();
-    await expect(page.getByRole('status').filter({ hasText: `Submitted MAGBANUA, ANGEL ${tag(lrn)}` })).toBeVisible();
+    await submitEnrollment(page);
+    await expect(page.getByRole('status').filter({ hasText: `Enrolled MAGBANUA, ANGEL ${tag(lrn)}` })).toBeVisible();
 
     await expect(page.getByLabel('Learner Reference No. (LRN)')).toBeFocused();
     await expect(page.getByLabel('Grade Level to Enroll')).toHaveValue('11');
@@ -50,7 +50,7 @@ test('a short LRN is counted while typing, and a failed save puts the cursor on 
     const lrn = uniqueLrn();
     await fillEnrollmentForm(page, { lrn, last: 'Tolentino', first: `James ${tag(lrn)}`, sex: 'male' });
     await page.getByLabel('Sex').selectOption('');
-    await page.getByRole('button', { name: 'Submit Enrollment' }).click();
+    await submitEnrollment(page);
     await expect(page.getByText('The sex field is required.')).toBeVisible();
     await expect(page.getByLabel('Sex')).toBeFocused();
 });

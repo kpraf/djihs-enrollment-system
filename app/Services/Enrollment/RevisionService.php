@@ -9,7 +9,9 @@ use App\Models\RevisionRequest;
 use App\Models\Student;
 use App\Models\User;
 use App\Services\Audit\AuditTrail;
+use App\Services\Sections\SectionAssigner;
 use BackedEnum;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 
@@ -19,6 +21,8 @@ use Illuminate\Support\Facades\DB;
  */
 class RevisionService
 {
+    public function __construct(private SectionAssigner $sections) {}
+
     /** Fields stored on the enrollment rather than the student. */
     private const ENROLLMENT_FIELDS = ['grade_level', 'strand_id', 'learner_type', 'is_irregular', 'weight_kg', 'height_m', 'remarks'];
 
@@ -29,7 +33,8 @@ class RevisionService
     public function request(Enrollment $enrollment, LearnerRequest $request, string $justification): ?RevisionRequest
     {
         $enrollment->load('student');
-        $proposed = [...$request->studentData(), ...$request->enrollmentData()];
+        // The LRN, name, birth date and sex are locked; only the Registrar corrects them.
+        $proposed = Arr::except([...$request->studentData(), ...$request->enrollmentData()], Student::IDENTITY);
         $changes = [];
 
         foreach ($proposed as $field => $new) {
@@ -91,10 +96,14 @@ class RevisionService
                 $student->update($studentChanges);
             }
             if ($enrollmentChanges) {
-                if (array_key_exists('grade_level', $enrollmentChanges) || array_key_exists('strand_id', $enrollmentChanges)) {
+                $moved = array_key_exists('grade_level', $enrollmentChanges) || array_key_exists('strand_id', $enrollmentChanges);
+                if ($moved) {
                     $enrollmentChanges['section_id'] = null;
                 }
                 $enrollment->update($enrollmentChanges);
+                if ($moved) {
+                    $this->sections->place($enrollment);
+                }
             }
 
             $revision->update(['status' => RevisionRequest::APPROVED, 'reviewed_by' => $by->id, 'reviewed_at' => now(), 'review_notes' => $notes]);
@@ -147,7 +156,7 @@ class RevisionService
      * Normalises a value so form input and stored data compare equal:
      * enums to their value, dates to Y-m-d, numbers to strings, "" to null.
      */
-    private static function plain(mixed $value): string|bool|null
+    public static function plain(mixed $value): string|bool|null
     {
         return match (true) {
             $value === null, $value === '' => null,

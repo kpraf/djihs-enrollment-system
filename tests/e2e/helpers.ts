@@ -92,23 +92,49 @@ export async function countInList(page: Page, search: string): Promise<number> {
     return Number(text.match(/of (\d+) results/)![1]);
 }
 
+/**
+ * Presses Submit Enrollment and confirms the double-check dialog. Problems
+ * the server finds show on the form after the dialog closes.
+ */
+export async function submitEnrollment(page: Page) {
+    await page.getByRole('button', { name: 'Submit Enrollment' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Check the details before enrolling' });
+    await expect(dialog).toBeVisible();
+    await dialog.getByRole('button', { name: 'Yes, enroll this learner' }).click();
+}
+
 /** Encodes a learner on the New Enrollment form and waits for it to save. */
 export async function encode(page: Page, l: Learner) {
     await page.goto('/enrollments/create');
     await fillEnrollmentForm(page, l);
-    await page.getByRole('button', { name: 'Submit Enrollment' }).click();
+    await submitEnrollment(page);
     await expect(page.getByLabel('Learner Reference No. (LRN)')).toHaveValue('');
 }
 
-/** Approves one pending learner from Review Enrollments. */
-export async function approve(page: Page, lrn: string) {
-    await page.goto(`/reviews?search=${lrn}`);
-    // The button in this learner's row, not the page's "Approve All".
-    await page
-        .getByRole('row')
-        .filter({ hasText: lrn })
-        .getByRole('button', { name: /^Approve/ })
-        .click();
-    await page.getByRole('dialog').getByRole('button', { name: 'Yes, approve' }).click();
-    await expect(page.getByRole('status').filter({ hasText: 'Approved' })).toBeVisible();
+/** Sends a DELETE the way the app does, with the CSRF token from the signed-in browser. */
+export async function deleteAs(context: BrowserContext, url: string) {
+    const xsrf = (await context.cookies()).find((c) => c.name === 'XSRF-TOKEN');
+    return context.request.delete(url, {
+        headers: { 'X-XSRF-TOKEN': decodeURIComponent(xsrf?.value ?? ''), Accept: 'text/html', Referer: '/section-assignments' },
+        maxRedirects: 0,
+    });
+}
+
+/** The Assign to Sections page's data, as the Key Teacher sees it. */
+export async function sectionPage(key: { page: Page }, grade = 11) {
+    await key.page.goto(`/section-assignments?grade=${grade}`);
+    return JSON.parse((await key.page.locator('#app').getAttribute('data-page')) ?? '{}').props as {
+        sections: { id: number; name: string; capacity: number; learners: { id: number; name: string }[] }[];
+        unassigned: { id: number; lrn: string }[];
+    };
+}
+
+/**
+ * Empties a section, as the Key Teacher can. New learners are placed in the
+ * first section with a seat, so tests about placing learners by hand start
+ * by taking everyone out.
+ */
+export async function clearSection(key: { context: BrowserContext; page: Page }, name: string) {
+    const section = (await sectionPage(key)).sections.find((s) => s.name === name)!;
+    await deleteAs(key.context, `/sections/${section.id}/learners`);
 }

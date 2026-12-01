@@ -42,6 +42,10 @@ trait Auditable
         if ($event === 'updated' && $new === []) {
             return;
         }
+        // Why a locked detail was corrected, kept with the change itself.
+        if ($event === 'updated' && ($model->auditReason ?? null)) {
+            $new['correction_reason'] = $model->auditReason;
+        }
 
         $entry = [
             'user_id' => Auth::id(),

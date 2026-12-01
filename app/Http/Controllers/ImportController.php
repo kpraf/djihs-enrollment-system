@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\SchoolYear;
 use App\Services\Import\EncodingSheetImporter;
+use App\Services\Import\ReturningLearnersImporter;
 use App\Services\Import\TemplateGuide;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\RedirectResponse;
@@ -37,7 +38,13 @@ class ImportController extends Controller
         ]);
     }
 
-    public function preview(Request $request, EncodingSheetImporter $importer): RedirectResponse
+    /** The full encoding sheet, or the short returning-learners sheet. */
+    private function importer(string $path): EncodingSheetImporter|ReturningLearnersImporter
+    {
+        return ReturningLearnersImporter::matches($path) ? app(ReturningLearnersImporter::class) : app(EncodingSheetImporter::class);
+    }
+
+    public function preview(Request $request): RedirectResponse
     {
         $data = $request->validate([
             'file' => ['required', 'file', 'mimes:xlsx,csv,txt', 'max:20480'],
@@ -51,7 +58,7 @@ class ImportController extends Controller
         $path = $data['file']->storeAs(self::DIR, "{$token}.{$extension}");
 
         try {
-            $result = $importer->import(Storage::path($path), SchoolYear::findOrFail($data['school_year_id']), $request->user(), dryRun: true);
+            $result = $this->importer(Storage::path($path))->import(Storage::path($path), SchoolYear::findOrFail($data['school_year_id']), $request->user(), dryRun: true);
         } catch (InvalidArgumentException $e) {
             Storage::delete($path);
 
@@ -67,13 +74,13 @@ class ImportController extends Controller
             'path' => $path,
             'school_year_id' => (int) $data['school_year_id'],
             'filename' => $data['file']->getClientOriginalName(),
-            'result' => $result->toArray(),
+            'result' => [...$result->toArray(), 'returning' => ReturningLearnersImporter::matches(Storage::path($path))],
         ]);
 
         return to_route('imports.create');
     }
 
-    public function store(Request $request, EncodingSheetImporter $importer): RedirectResponse
+    public function store(Request $request): RedirectResponse
     {
         $request->validate(['token' => ['required', 'string']]);
         $pending = $request->session()->get('import');
@@ -92,7 +99,8 @@ class ImportController extends Controller
         }
 
         try {
-            $result = $importer->import(Storage::path($pending['path']), SchoolYear::findOrFail($pending['school_year_id']), $request->user());
+            $path = Storage::path($pending['path']);
+            $result = $this->importer($path)->import($path, SchoolYear::findOrFail($pending['school_year_id']), $request->user());
         } catch (UniqueConstraintViolationException) {
             return to_route('imports.create')->with('error', 'Someone saved one of these learners while the import ran, so nothing was imported. Click Import again.');
         } finally {

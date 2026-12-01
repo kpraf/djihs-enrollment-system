@@ -124,10 +124,10 @@ class SectionManagementTest extends TestCase
     {
         $section = $this->section(['capacity' => 10]);
         $abm = $this->learner(['strand_id' => Strand::where('code', 'ABM')->value('id')]);
-        $pending = $this->learner(['status' => EnrollmentStatus::Pending]);
+        $cancelled = $this->learner(['status' => EnrollmentStatus::Cancelled]);
         $g12 = $this->learner(['grade_level' => 12]);
 
-        foreach ([$abm, $pending, $g12] as $l) {
+        foreach ([$abm, $cancelled, $g12] as $l) {
             $this->actingAs($this->key)->post('/section-assignments', ['enrollment_ids' => [$l->id], 'section_id' => $section->id])->assertSessionHas('error');
         }
         $this->assertSame(0, Enrollment::where('section_id', $section->id)->count());

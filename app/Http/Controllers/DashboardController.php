@@ -13,6 +13,7 @@ use App\Models\Section;
 use App\Models\TeacherAssignment;
 use App\Models\User;
 use App\Services\Audit\AuditTrail;
+use App\Services\Reports\AnalyticsReport;
 use App\Services\Reports\EnrollmentSummary;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -41,7 +42,8 @@ class DashboardController extends Controller
             // placeholders meanwhile, so the role blocks show at once.
             'monitoring' => Inertia::defer(fn () => $year && $canViewReports ? $summary->monitoring($year) : null, 'monitoring'),
             'daily' => Inertia::defer(fn () => $year && $canViewReports ? $summary->daily($year) : [], 'monitoring'),
-            'review' => $year && $user->hasAbility(Ability::ReviewEnrollments) ? $this->review($year, $user) : null,
+            'barangays' => Inertia::defer(fn () => $year && $canViewReports ? app(AnalyticsReport::class)->byBarangay($year, 8) : [], 'barangays'),
+            'encoding' => $year && $user->hasAbility(Ability::EncodeEnrollments) ? $this->encoding($year, $user) : null,
             'mySections' => $year && $user->hasAbility(Ability::ViewOwnSection) ? $this->adviserSections($year, $user) : null,
             'sectionOverview' => $year && $user->hasAbility(Ability::ManageSections) ? $this->sectionOverview($year) : null,
             'teaching' => $year && $user->hasAbility(Ability::ViewOwnClasses) ? $this->teaching($year, $user) : null,
@@ -52,16 +54,18 @@ class DashboardController extends Controller
     /**
      * @return array<string, mixed>
      */
-    private function review(SchoolYear $year, User $user): array
+    private function encoding(SchoolYear $year, User $user): array
     {
-        $pending = Enrollment::with(['student:id,last_name,first_name,middle_name,extension_name', 'strand:id,code'])
-            ->where('school_year_id', $year->id)->where('status', EnrollmentStatus::Pending);
+        $enrolled = Enrollment::where('school_year_id', $year->id)->where('status', EnrollmentStatus::Enrolled);
 
         return [
-            'pending' => (clone $pending)->count(),
-            'recent' => (clone $pending)->orderBy('encoded_on')->orderBy('id')->limit(5)->get()->map(fn (Enrollment $e) => [
-                'id' => $e->id, 'name' => $e->student->full_name, 'grade_level' => $e->grade_level->value, 'strand' => $e->strand?->code, 'encoded_on' => $e->encoded_on?->toDateString(),
-            ]),
+            'today' => (clone $enrolled)->whereDate('encoded_on', now()->toDateString())->count(),
+            'unplaced' => (clone $enrolled)->whereNull('section_id')->count(),
+            'recent' => (clone $enrolled)->with(['student:id,last_name,first_name,middle_name,extension_name', 'strand:id,code', 'section:id,name'])
+                ->latest('id')->limit(5)->get()->map(fn (Enrollment $e) => [
+                    'id' => $e->id, 'name' => $e->student->full_name, 'grade_level' => $e->grade_level->value, 'strand' => $e->strand?->code,
+                    'section' => $e->section?->name, 'encoded_on' => $e->encoded_on?->toDateString(),
+                ]),
             'revisions' => $user->hasAbility(Ability::EditEnrollments) ? RevisionRequest::where('status', RevisionRequest::PENDING)->count() : null,
             'transferees' => Enrollment::where('school_year_id', $year->id)->where('status', EnrollmentStatus::Enrolled)->where('learner_type', 'transferee')->count(),
         ];

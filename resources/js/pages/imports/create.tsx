@@ -19,6 +19,11 @@ interface ImportSummary {
     students_updated: number;
     enrollments_created: number;
     enrollments_updated: number;
+    /** Enrolled learners given a seat, and those left for the Key Teacher. */
+    placed: number;
+    unplaced: number;
+    /** The short sheet for learners who were here last school year. */
+    returning?: boolean;
     skipped: RowNote[];
     warnings: RowNote[];
 }
@@ -113,34 +118,58 @@ export default function ImportCreate({ schoolYears, preview, result, guide }: Pr
                                 ))}
                             </select>
                             <p className="mt-2 text-xs text-slate-600">
-                                All imported learners will be enrolled for this school year. From an Excel file, the sheet named MAIN_ENCODING_SHEET
-                                is read.
+                                All imported learners will be enrolled for this school year and placed in sections first come, first served, in the
+                                order of the rows. From an Excel file, the sheet named MAIN_ENCODING_SHEET (or RETURNING_LEARNERS) is read.
                             </p>
                         </div>
 
-                        <div>
-                            <p className="mb-2 text-sm font-semibold text-slate-800">Download Template</p>
-                            <div className="flex flex-wrap gap-2">
-                                <a
-                                    href={route('imports.template', { format: 'csv' })}
-                                    className="btn bg-green-100 font-medium text-green-700 hover:bg-green-200"
-                                >
-                                    <Icon name="description" /> CSV Template
-                                </a>
-                                <a
-                                    href={route('imports.template', { format: 'xlsx' })}
-                                    className="btn bg-blue-100 font-medium text-blue-700 hover:bg-blue-200"
-                                >
-                                    <Icon name="table_view" /> Excel Template
-                                </a>
+                        <div className="grid gap-4 md:grid-cols-2">
+                            <div className="rounded-lg border border-slate-200 p-4">
+                                <p className="text-sm font-semibold text-slate-800">New learners</p>
+                                <p className="mt-1 mb-3 text-xs text-slate-500">
+                                    The full encoding sheet in the school&apos;s format, also for moving the school&apos;s existing workbook in. The
+                                    Excel template has dropdowns, a tip on every column and a HOW TO FILL IN tab.{' '}
+                                    <a href="#import-guide" className="text-primary font-medium underline underline-offset-2">
+                                        How to fill it in
+                                    </a>
+                                </p>
+                                <div className="flex flex-wrap gap-2">
+                                    <a
+                                        href={route('imports.template', { format: 'xlsx' })}
+                                        className="btn bg-blue-100 font-medium text-blue-700 hover:bg-blue-200"
+                                    >
+                                        <Icon name="table_view" /> Excel Template
+                                    </a>
+                                    <a
+                                        href={route('imports.template', { format: 'csv' })}
+                                        className="btn bg-green-100 font-medium text-green-700 hover:bg-green-200"
+                                    >
+                                        <Icon name="description" /> CSV
+                                    </a>
+                                </div>
                             </div>
-                            <p className="mt-1 text-xs text-slate-500">
-                                A blank encoding sheet in the school's format. The Excel template has dropdowns, a tip on every column and a HOW TO
-                                FILL IN tab. In the CSV, type values exactly as the guide below shows.{' '}
-                                <a href="#import-guide" className="text-primary font-medium underline underline-offset-2">
-                                    How to fill in the template
-                                </a>
-                            </p>
+                            <div className="rounded-lg border border-slate-200 p-4">
+                                <p className="text-sm font-semibold text-slate-800">Returning learners</p>
+                                <p className="mt-1 mb-3 text-xs text-slate-500">
+                                    For learners who were here last school year: type only the LRN. Their details come from their record, Grade 7
+                                    moves to 8 and so on, and Grade 11 moves to 12 in the same strand. Fill in the other columns only when that
+                                    isn&apos;t right.
+                                </p>
+                                <div className="flex flex-wrap gap-2">
+                                    <a
+                                        href={route('imports.template', { kind: 'returning', format: 'xlsx' })}
+                                        className="btn bg-blue-100 font-medium text-blue-700 hover:bg-blue-200"
+                                    >
+                                        <Icon name="table_view" /> Excel Template
+                                    </a>
+                                    <a
+                                        href={route('imports.template', { kind: 'returning', format: 'csv' })}
+                                        className="btn bg-green-100 font-medium text-green-700 hover:bg-green-200"
+                                    >
+                                        <Icon name="description" /> CSV
+                                    </a>
+                                </div>
+                            </div>
                         </div>
 
                         <div
@@ -249,10 +278,12 @@ function Summary({ summary }: { summary: ImportSummary }) {
         [future ? 'New learners to add' : 'New learners added', summary.students_created],
         [future ? 'Existing learners to update' : 'Existing learners updated', summary.students_updated],
         ['Rows skipped', summary.skipped.length],
+        [future ? 'Will get a section' : 'Placed in a section', summary.placed ?? 0],
+        [future ? 'No section with room' : 'Waiting for a section', summary.unplaced ?? 0],
     ] as const;
 
     return (
-        <dl className="grid grid-cols-2 gap-4 sm:grid-cols-4">
+        <dl className="grid grid-cols-2 gap-4 sm:grid-cols-3">
             {items.map(([label, value]) => (
                 <div key={label} className="rounded-xl border border-slate-200 p-4">
                     <dt className="text-xs text-slate-500">{label}</dt>

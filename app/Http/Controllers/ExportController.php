@@ -6,6 +6,7 @@ use App\Models\AuditLog;
 use App\Models\User;
 use App\Services\Audit\AuditTrail;
 use App\Services\Exports\EncodingTemplate;
+use App\Services\Exports\ReturningTemplate;
 use App\Services\Privacy\AccessLog;
 use App\Support\ExportName;
 use App\Support\TableExport;
@@ -45,9 +46,12 @@ class ExportController extends Controller
             ]));
     }
 
-    public function template(Request $request, EncodingTemplate $template): Response
+    /** ?kind=returning gives the short sheet for learners who were here last school year. */
+    public function template(Request $request, EncodingTemplate $template, ReturningTemplate $returning): Response
     {
-        return $request->query('format') === 'csv' ? $template->csv() : $template->download();
+        $chosen = $request->query('kind') === 'returning' ? $returning : $template;
+
+        return $request->query('format') === 'csv' ? $chosen->csv() : $chosen->download();
     }
 
     /**

@@ -45,7 +45,7 @@ export interface HistoryEntry {
     event: 'created' | 'updated' | 'deleted' | 'viewed' | 'exported';
     subject_type: string;
     subject: string;
-    changes: { field: string; old: string | null; new: string | null }[];
+    changes: { field: string; old: string | null; new: string | null; note?: boolean }[];
     /** For views and downloads: what was seen, such as "Learner record". */
     detail: string | null;
 }
@@ -64,7 +64,7 @@ interface Props {
     documents: DocumentRow[];
     revisions: Revision[];
     history: HistoryEntry[];
-    can: { edit: boolean; requestRevision: boolean; review: boolean; documents: boolean; approveRevisions: boolean };
+    can: { edit: boolean; requestRevision: boolean; correctIdentity: boolean; documents: boolean; approveRevisions: boolean };
     leavingStatuses: { value: string; label: string }[];
 }
 
@@ -91,7 +91,7 @@ export default function ShowEnrollment({ enrollment: e, documents, revisions, hi
     const [restoreOpen, setRestoreOpen] = useState(false);
     const leave = useForm({ status: 'cancelled', reason: '' });
     const restore = useForm({});
-    const isLeft = ['cancelled', 'dropped', 'transferred_out', 'rejected'].includes(e.status);
+    const isLeft = ['cancelled', 'dropped', 'transferred_out'].includes(e.status);
 
     return (
         <AppLayout>
@@ -122,17 +122,6 @@ export default function ShowEnrollment({ enrollment: e, documents, revisions, hi
                 }
             />
 
-            {e.status === 'pending' && (
-                <div className="mb-6 flex flex-wrap items-center gap-3 rounded-lg border border-yellow-300 bg-yellow-50 p-4 text-sm text-yellow-900">
-                    <Icon name="pending" /> Waiting for review.
-                    {can.review && (
-                        <Link href={route('reviews.index')} className="font-semibold underline">
-                            Go to Review Enrollments
-                        </Link>
-                    )}
-                </div>
-            )}
-
             {isLeft && (
                 <div className="mb-6 rounded-lg border border-slate-300 bg-slate-100 p-4 text-sm text-slate-700">
                     {e.status_label}
@@ -155,10 +144,13 @@ export default function ShowEnrollment({ enrollment: e, documents, revisions, hi
                             <Item label="Weight" value={e.weight_kg ? `${e.weight_kg} kg` : null} />
                             <Item label="Height" value={e.height_m ? `${e.height_m} m` : null} />
                             <Item label="Encoded" value={joinName(e.encoded_on, e.encoder ? `by ${e.encoder}` : null)} />
-                            <Item
-                                label="Reviewed"
-                                value={e.reviewed_at ? joinName(when.format(new Date(e.reviewed_at)), e.reviewer ? `by ${e.reviewer}` : null) : null}
-                            />
+                            {/* Only older records, from before enrollments were saved without review. */}
+                            {e.reviewed_at && (
+                                <Item
+                                    label="Reviewed"
+                                    value={joinName(when.format(new Date(e.reviewed_at)), e.reviewer ? `by ${e.reviewer}` : null)}
+                                />
+                            )}
                             <Item
                                 label="Privacy notice"
                                 value={
@@ -224,9 +216,7 @@ export default function ShowEnrollment({ enrollment: e, documents, revisions, hi
                                 <h3 className="font-semibold text-slate-900">{isLeft ? 'Restore this learner' : 'Learner leaving the school'}</h3>
                                 <p className="text-sm text-slate-500">
                                     {isLeft
-                                        ? e.status === 'rejected'
-                                            ? 'Send this enrollment back for review.'
-                                            : 'Count this learner as enrolled again.'
+                                        ? 'Count this learner as enrolled again. They get a seat in the first section with room.'
                                         : 'Cancel the enrollment, or mark the learner as dropped out or transferred out. Their section seat is freed.'}
                                 </p>
                             </div>
@@ -260,8 +250,16 @@ export default function ShowEnrollment({ enrollment: e, documents, revisions, hi
                                     <ul className="mt-1 space-y-0.5 text-sm text-slate-600">
                                         {h.changes.map((c, i) => (
                                             <li key={i}>
-                                                {c.field}: <span className="text-slate-400 line-through">{c.old ?? 'blank'}</span> →{' '}
-                                                <span className="font-medium">{c.new ?? 'blank'}</span>
+                                                {c.note ? (
+                                                    <>
+                                                        {c.field}: <span className="font-medium">{c.new}</span>
+                                                    </>
+                                                ) : (
+                                                    <>
+                                                        {c.field}: <span className="text-slate-400 line-through">{c.old ?? 'blank'}</span> →{' '}
+                                                        <span className="font-medium">{c.new ?? 'blank'}</span>
+                                                    </>
+                                                )}
                                             </li>
                                         ))}
                                     </ul>
@@ -325,9 +323,7 @@ export default function ShowEnrollment({ enrollment: e, documents, revisions, hi
                     restore.post(route('enrollments.restore', e.id), { onSuccess: () => setRestoreOpen(false), preserveScroll: true });
                 }}
                 title="Restore this learner?"
-                message={
-                    e.status === 'rejected' ? 'The enrollment goes back to Review Enrollments.' : `${s.full_name} will be counted as enrolled again.`
-                }
+                message={`${s.full_name} will be counted as enrolled again.`}
                 confirmLabel="Restore"
                 icon="restore"
                 tone="primary"

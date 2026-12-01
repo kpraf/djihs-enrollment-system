@@ -20,6 +20,7 @@ use App\Services\Enrollment\EnrollLearner;
 use App\Services\Enrollment\EnrollmentWorkflow;
 use App\Services\Enrollment\RevisionService;
 use App\Services\Privacy\AccessLog;
+use App\Services\Sections\SectionAssigner;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\RedirectResponse;
@@ -128,7 +129,11 @@ class EnrollmentController extends Controller
             $request->boolean('confirm_not_duplicate'),
         );
 
-        return to_route('enrollments.create')->with('success', "Submitted {$enrollment->student->full_name} for Grade {$enrollment->grade_level->value}. It is now waiting for review.");
+        $where = $enrollment->section
+            ? 'in '.$enrollment->section->label()
+            : "in Grade {$enrollment->grade_level->value}. No section has a free seat yet, so the Key Teacher will place them";
+
+        return to_route('enrollments.create')->with('success', "Enrolled {$enrollment->student->full_name} {$where}.");
     }
 
     public function show(Request $request, Enrollment $enrollment): Response
@@ -145,7 +150,7 @@ class EnrollmentController extends Controller
             'can' => [
                 'edit' => $user->hasAbility(Ability::EditEnrollments),
                 'requestRevision' => $user->hasAbility(Ability::RequestRevisions),
-                'review' => $user->hasAbility(Ability::ReviewEnrollments),
+                'correctIdentity' => $user->hasAbility(Ability::CorrectIdentity),
                 'documents' => $user->hasAbility(Ability::ManageDocuments),
                 'approveRevisions' => $user->hasAbility(Ability::EditEnrollments),
             ],
@@ -161,6 +166,7 @@ class EnrollmentController extends Controller
             'enrollment' => $this->present($enrollment),
             'options' => $this->formOptions(),
             'asRevision' => ! request()->user()->hasAbility(Ability::EditEnrollments),
+            'canCorrectIdentity' => request()->user()->hasAbility(Ability::CorrectIdentity),
         ]);
     }
 
@@ -168,7 +174,7 @@ class EnrollmentController extends Controller
      * Staff who may edit save directly. Advisers' edits become a revision
      * request that a registrar or ICT coordinator approves.
      */
-    public function update(UpdateEnrollmentRequest $request, Enrollment $enrollment, RevisionService $revisions): RedirectResponse
+    public function update(UpdateEnrollmentRequest $request, Enrollment $enrollment, RevisionService $revisions, SectionAssigner $sections): RedirectResponse
     {
         if (! $request->user()->hasAbility(Ability::EditEnrollments)) {
             $data = $request->validate(['justification' => ['required', 'string', 'max:500']]);
@@ -180,23 +186,29 @@ class EnrollmentController extends Controller
         }
 
         try {
-            DB::transaction(function () use ($request, $enrollment) {
+            DB::transaction(function () use ($request, $enrollment, $sections) {
                 Student::updateFromVersion($enrollment->student_id, $request->integer('student_version'), function (Student $student) use ($request) {
                     $data = $request->studentData();
+                    $this->guardIdentity($request, $student, $data);
                     if ($student->lrn !== $data['lrn'] && ($owner = Student::where('lrn', $data['lrn'])->first())) {
                         throw ValidationException::withMessages(['lrn' => "This LRN already belongs to {$owner->full_name}."]);
                     }
                     $student->fill($data);
                 });
 
-                Enrollment::updateFromVersion($enrollment->id, $request->integer('enrollment_version'), function (Enrollment $e) use ($request) {
+                $moved = false;
+                $updated = Enrollment::updateFromVersion($enrollment->id, $request->integer('enrollment_version'), function (Enrollment $e) use ($request, &$moved) {
                     $data = $request->enrollmentData();
                     // A changed grade or strand no longer fits the old section.
-                    if ($e->section_id && ($e->grade_level !== $data['grade_level'] || $e->strand_id !== $data['strand_id'])) {
+                    $moved = $e->grade_level !== $data['grade_level'] || $e->strand_id !== $data['strand_id'];
+                    if ($moved) {
                         $data['section_id'] = null;
                     }
                     $e->fill($data);
                 });
+                if ($moved) {
+                    $sections->place($updated);
+                }
             });
         } catch (StaleRecordException $e) {
             return back()->with('error', $e->getMessage());
@@ -237,7 +249,30 @@ class EnrollmentController extends Controller
             return back()->with('error', $e->getMessage());
         }
 
-        return to_route('enrollments.show', $enrollment)->with('success', $restored->status === EnrollmentStatus::Pending ? 'Sent back for review.' : 'Enrollment restored.');
+        return to_route('enrollments.show', $enrollment)->with('success', 'Enrollment restored'.($restored->section ? ' in '.$restored->section->label() : '').'.');
+    }
+
+    /**
+     * The LRN, name, birth date and sex were double-checked when the learner
+     * was enrolled. Only someone allowed to correct them may change them, and
+     * the reason goes to the audit log with the change.
+     *
+     * @param  array<string, mixed>  $data
+     */
+    private function guardIdentity(UpdateEnrollmentRequest $request, Student $student, array $data): void
+    {
+        $changed = array_filter(Student::IDENTITY, fn (string $f) => RevisionService::plain($student->{$f}) !== RevisionService::plain($data[$f] ?? null));
+        if ($changed === []) {
+            return;
+        }
+        if (! $request->user()->hasAbility(Ability::CorrectIdentity)) {
+            throw ValidationException::withMessages(['identity' => 'The LRN, name, birth date and sex are locked after enrollment. Ask the Registrar to correct them.']);
+        }
+        $reason = trim((string) $request->input('correction_reason'));
+        if ($reason === '') {
+            throw ValidationException::withMessages(['correction_reason' => 'Give the reason for the correction, for example "LRN corrected from the SF10".']);
+        }
+        $student->auditReason = $reason;
     }
 
     /**

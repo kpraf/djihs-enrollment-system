@@ -2,6 +2,7 @@ import { cn } from '@/lib/utils';
 
 // Same colors as the legacy getStatusBadge().
 const styles: Record<string, { cls: string; label: string }> = {
+    // Change requests.
     pending: { cls: 'bg-yellow-100 text-yellow-800', label: 'Pending' },
     enrolled: { cls: 'bg-green-100 text-green-800', label: 'Enrolled' },
     rejected: { cls: 'bg-orange-100 text-orange-800', label: 'Rejected' },

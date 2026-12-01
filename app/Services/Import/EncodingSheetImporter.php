@@ -12,7 +12,11 @@ use App\Models\Strand;
 use App\Models\Student;
 use App\Models\User;
 use App\Services\Audit\AuditBuffer;
+use App\Services\Audit\AuditTrail;
+use App\Services\Enrollment\RevisionService;
+use App\Services\Sections\SeatMap;
 use Carbon\CarbonImmutable;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
@@ -92,8 +96,8 @@ class EncodingSheetImporter
     private const ADDED_COLUMNS = ['guardian_relationship', 'father_last_name', 'father_first_name', 'father_middle_name',
         'mother_last_name', 'mother_first_name', 'mother_middle_name'];
 
-    /** @var Collection<int, Strand> */
-    private Collection $strands;
+    /** @var Collection<int, Strand>|null */
+    private ?Collection $strands = null;
 
     /** @var list<string> fields from ADDED_COLUMNS that this file has */
     private array $addedPresent = [];
@@ -115,6 +119,11 @@ class EncodingSheetImporter
     /** @var array<int, Enrollment> student id => enrollment in the school year being imported */
     private array $enrollments = [];
 
+    /** @var array<int, true> learners enrolled in another school year: who they are is locked */
+    private array $established = [];
+
+    private SeatMap $seats;
+
     public function import(string $path, SchoolYear $schoolYear, ?User $actor = null, bool $dryRun = false): ImportResult
     {
         $result = new ImportResult($dryRun);
@@ -130,6 +139,8 @@ class EncodingSheetImporter
 
         try {
             $this->loadExisting($sheet, $columns['lrn'], $firstDataRow, $lastRow, $schoolYear);
+            // Enrolled learners get a seat first come, first served, in file order.
+            $this->seats = new SeatMap($schoolYear->id);
 
             // Checking a file is rolled back, so it writes no audit entries;
             // a real import writes them in batches.
@@ -300,11 +311,17 @@ class EncodingSheetImporter
             $result->warn($row, 'No birth date.');
         }
 
+        // The school's sheet types "JR." or "III" inside the name; SF1 wants it apart.
+        $lastName = $this->name($v['last_name']);
+        $firstName = $this->name($v['first_name']);
+        $suffix = self::takeSuffix($firstName) ?? self::takeSuffix($lastName);
+
         $studentData = [
             'lrn' => $lrn,
-            'last_name' => $this->name($v['last_name']),
-            'first_name' => $this->name($v['first_name']),
+            'last_name' => $lastName,
+            'first_name' => $firstName,
             'middle_name' => $this->name($v['middle_name']),
+            'extension_name' => $suffix,
             'birthdate' => $birthdate?->toDateString(),
             'sex' => $sex,
             'is_indigenous' => $this->yes($v['is_indigenous']),
@@ -334,6 +351,15 @@ class EncodingSheetImporter
         $student = $this->findStudent($studentData, $row, $result);
         if ($student) {
             $keyBefore = $student->lrn === null ? $this->nameKey($student->last_name, $student->first_name, $student->birthdate?->toDateString()) : null;
+            // A learner from an earlier school year keeps the name, birth date
+            // and sex on record; only the Registrar corrects them, on the form.
+            if (isset($this->established[$student->id])) {
+                $differs = collect(Student::IDENTITY)->filter(fn ($f) => $f !== 'lrn' && RevisionService::plain($student->{$f}) !== RevisionService::plain($studentData[$f]));
+                if ($differs->isNotEmpty()) {
+                    $result->warn($row, 'The '.$differs->map(fn ($f) => strtolower(AuditTrail::label($f)))->join(', ', ' and ').($differs->count() === 1 ? ' differs' : ' differ').' from the saved record. Kept the saved one; the Registrar can correct it on the learner\'s record.');
+                }
+                $studentData = Arr::except($studentData, Student::IDENTITY);
+            }
             $student->update($studentData);
             $result->studentsUpdated++;
         } else {
@@ -343,11 +369,11 @@ class EncodingSheetImporter
         }
         $this->remember($student, $keyBefore);
 
-        if ($studentData['lrn'] !== null) {
-            if (isset($this->seenLrns[$studentData['lrn']])) {
-                $result->warn($row, "Same learner as row {$this->seenLrns[$studentData['lrn']]}. This row's details were kept.");
+        if ($lrn !== null) {
+            if (isset($this->seenLrns[$lrn])) {
+                $result->warn($row, "Same learner as row {$this->seenLrns[$lrn]}. This row's details were kept.");
             } else {
-                $this->seenLrns[$studentData['lrn']] = $row;
+                $this->seenLrns[$lrn] = $row;
             }
         }
 
@@ -394,6 +420,12 @@ class EncodingSheetImporter
             $enrollment->status_reason = null;
         }
 
+        if ($this->seats->seat($enrollment)) {
+            $result->placed++;
+        } elseif ($status === EnrollmentStatus::Enrolled) {
+            $result->unplaced++;
+        }
+
         $enrollment->save();
         $this->enrollments[$student->id] = $enrollment;
         $isNew ? $result->enrollmentsCreated++ : $result->enrollmentsUpdated++;
@@ -427,6 +459,14 @@ class EncodingSheetImporter
         }
 
         $this->enrollments = Enrollment::where('school_year_id', $schoolYear->id)->get()->keyBy('student_id')->all();
+
+        $this->established = [];
+        $ids = array_merge(array_map(fn (Student $s) => $s->id, array_values($this->byLrn)), array_map(fn (Student $s) => $s->id, array_values($this->withoutLrn)));
+        foreach (array_chunk($ids, 1000) as $chunk) {
+            foreach (Enrollment::whereIn('student_id', $chunk)->where('school_year_id', '!=', $schoolYear->id)->distinct()->pluck('student_id') as $id) {
+                $this->established[$id] = true;
+            }
+        }
     }
 
     private function nameKey(?string $last, ?string $first, ?string $birthdate): string
@@ -496,7 +536,7 @@ class EncodingSheetImporter
         return $sameBirthdate || $sameName;
     }
 
-    private function grade(mixed $value): ?GradeLevel
+    public function grade(mixed $value): ?GradeLevel
     {
         return preg_match('/(\d{1,2})/', (string) $value, $m) ? GradeLevel::tryFrom((int) $m[1]) : null;
     }
@@ -504,7 +544,7 @@ class EncodingSheetImporter
     /**
      * Maps labels such as "IRREGULAR - TRANSFEREE (INCOMING G12)".
      */
-    private function learnerType(string $value): ?LearnerType
+    public function learnerType(string $value): ?LearnerType
     {
         $value = strtoupper($value);
 
@@ -523,8 +563,9 @@ class EncodingSheetImporter
      * Matches "HUMANITIES AND SOCIAL SCIENCES (HUMSS)" by the code in
      * brackets, and "IA-EIM NCII" by the code at the start.
      */
-    private function strand(string $value): ?Strand
+    public function strand(string $value): ?Strand
     {
+        $this->strands ??= Strand::all();
         $value = strtoupper(trim($value));
         if ($value === '') {
             return null;
@@ -575,7 +616,7 @@ class EncodingSheetImporter
     /**
      * Excel drops the leading zero of phone numbers typed as numbers.
      */
-    private function contact(mixed $value, int $row, ImportResult $result): ?string
+    public function contact(mixed $value, int $row, ImportResult $result): ?string
     {
         $digits = preg_replace('/\D/', '', (string) $value);
 
@@ -653,6 +694,20 @@ class EncodingSheetImporter
     private function yes(mixed $value): bool
     {
         return in_array(strtoupper(trim((string) $value)), ['YES', 'Y', 'TRUE', '1'], true);
+    }
+
+    /**
+     * Takes a name extension off the end of a name: "DELA CRUZ JR." becomes
+     * "DELA CRUZ" and returns "JR.".
+     */
+    public static function takeSuffix(?string &$name): ?string
+    {
+        if ($name === null || ! preg_match('/^(.+?)[\s,]+(JR|SR|II|III|IV)\.?$/u', $name, $m)) {
+            return null;
+        }
+        $name = trim($m[1], ' ,');
+
+        return in_array($m[2], ['JR', 'SR'], true) ? $m[2].'.' : $m[2];
     }
 
     private function name(mixed $value): ?string

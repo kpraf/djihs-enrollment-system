@@ -7,12 +7,16 @@ use App\Models\Enrollment;
 use App\Models\SchoolYear;
 use App\Models\Student;
 use App\Models\User;
+use App\Services\Sections\SectionAssigner;
 use Illuminate\Database\UniqueConstraintViolationException;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
 /**
- * Enrolls one learner from the encoding form.
+ * Enrolls one learner from the encoding form. The encoder has already
+ * double-checked the details, so the learner is enrolled at once and put in
+ * the first section of their grade with a free seat.
  *
  * Safe when several staff encode at the same time:
  * - An existing learner's row is locked while it is checked, so two staff
@@ -23,7 +27,7 @@ use Illuminate\Validation\ValidationException;
  */
 class EnrollLearner
 {
-    public function __construct(private DuplicateFinder $duplicates) {}
+    public function __construct(private DuplicateFinder $duplicates, private SectionAssigner $sections) {}
 
     /**
      * @param  array<string, mixed>  $studentData
@@ -41,46 +45,36 @@ class EnrollLearner
             return DB::transaction(function () use ($studentData, $enrollmentData, $year, $actor) {
                 $student = Student::where('lrn', $studentData['lrn'])->lockForUpdate()->first();
 
-                $rejected = null;
-
                 if ($student) {
-                    $rejected = $this->guardExistingStudent($student, $studentData, $year);
-                    $student->update($studentData);
+                    $this->guardExistingStudent($student, $studentData, $year);
+                    // Who the learner is stays as recorded; only the other details are brought up to date.
+                    $student->update(Arr::except($studentData, Student::IDENTITY));
                 } else {
                     $student = Student::create($studentData);
                 }
 
-                $values = [
+                $enrollment = Enrollment::create([
                     ...$enrollmentData,
                     'student_id' => $student->id,
                     'school_year_id' => $year->id,
-                    'status' => EnrollmentStatus::Pending,
+                    'status' => EnrollmentStatus::Enrolled,
                     'encoded_on' => now()->toDateString(),
                     'encoded_by' => $actor->id,
-                ];
+                ]);
+                $this->sections->place($enrollment);
 
-                // A rejected enrollment is corrected and sent for review again.
-                if ($rejected) {
-                    $rejected->fill([...$values, 'reviewed_by' => null, 'reviewed_at' => null, 'status_reason' => null])->save();
-
-                    return $rejected;
-                }
-
-                return Enrollment::create($values);
+                return $enrollment;
             });
         } catch (UniqueConstraintViolationException) {
             throw $this->lostRace($studentData['lrn'], $year);
         }
     }
 
-    /**
-     * Returns this year's rejected enrollment, if any, so it can be resubmitted.
-     */
-    private function guardExistingStudent(Student $student, array $data, SchoolYear $year): ?Enrollment
+    private function guardExistingStudent(Student $student, array $data, SchoolYear $year): void
     {
         $existing = $this->duplicates->enrollmentFor($student, $year);
 
-        if ($existing && $existing->status !== EnrollmentStatus::Rejected) {
+        if ($existing) {
             throw ValidationException::withMessages([
                 'lrn' => "This learner is already encoded for school year {$year->name}: ".DuplicateFinder::describe($existing).'.',
             ]);
@@ -91,8 +85,6 @@ class EnrollLearner
                 'lrn' => "This LRN already belongs to {$student->full_name}, born {$student->birthdate?->format('M j, Y')}. Check the LRN.",
             ]);
         }
-
-        return $existing;
     }
 
     private function guardAgainstLookalikes(array $data): void

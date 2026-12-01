@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { approve, encode, login, postAs, staffBrowser, tag, uniqueLrn } from './helpers';
+import { clearSection, encode, fillEnrollmentForm, login, postAs, sectionPage, staffBrowser, tag, uniqueLrn } from './helpers';
 
 /**
  * The legacy system's workflows, end to end, as different staff.
@@ -14,83 +14,75 @@ test('the sidebar is school green', async ({ page }) => {
     expect(bg).toBe('rgb(8, 80, 25)');
 });
 
-test('an adviser encodes, a registrar approves, the learner counts as enrolled', async ({ browser }) => {
+test('an adviser checks the details, saves, and the learner is enrolled at once with a seat', async ({ browser }) => {
     const adviser = await staffBrowser(browser, 'adviser');
-    const registrar = await staffBrowser(browser, 'registrar');
+    const key = await staffBrowser(browser, 'keyteacher');
+    await clearSection(key, 'Integrity');
     const lrn = uniqueLrn();
     const name = `ESPINO, JOY ${tag(lrn)}`;
 
-    await encode(adviser.page, { lrn, last: 'Espino', first: `Joy ${tag(lrn)}` });
+    await adviser.page.goto('/enrollments/create');
+    await fillEnrollmentForm(adviser.page, { lrn, last: 'Espino', first: `Joy ${tag(lrn)}` });
+    await adviser.page.getByRole('button', { name: 'Submit Enrollment' }).click();
 
-    await registrar.page.goto('/dashboard');
-    await expect(registrar.page.getByText('waiting for review')).toBeVisible();
-    await registrar.page.goto(`/reviews?search=${lrn}`);
-    await expect(registrar.page.getByRole('link', { name })).toBeVisible();
-    await approve(registrar.page, lrn);
+    // The double-check shows what gets locked, and going back changes nothing.
+    const check = adviser.page.getByRole('dialog', { name: 'Check the details before enrolling' });
+    await expect(check).toContainText(lrn);
+    await expect(check).toContainText(name);
+    await expect(check).toContainText('Grade 11 · HUMSS');
+    await check.getByRole('button', { name: 'Go back and fix' }).click();
+    await expect(check).toBeHidden();
+    await expect(adviser.page.getByLabel('Learner Reference No. (LRN)')).toHaveValue(lrn);
 
-    await registrar.page.goto(`/enrollments?search=${lrn}`);
-    await expect(registrar.page.getByRole('row', { name: new RegExp(name) }).getByText('Enrolled')).toBeVisible();
+    await adviser.page.getByRole('button', { name: 'Submit Enrollment' }).click();
+    await check.getByRole('button', { name: 'Yes, enroll this learner' }).click();
+    await expect(adviser.page.getByRole('status').filter({ hasText: `Enrolled ${name} in Grade 11 - HUMSS - Integrity.` })).toBeVisible();
+
+    await adviser.page.goto(`/enrollments?search=${lrn}`);
+    const row = adviser.page.getByRole('row', { name: new RegExp(name) });
+    await expect(row.getByText('Enrolled')).toBeVisible();
+    await expect(row.getByText('Integrity')).toBeVisible();
 
     await adviser.context.close();
-    await registrar.context.close();
+    await key.context.close();
 });
 
-test('two reviewers decide on the same learner at once: only one decision sticks', async ({ browser }) => {
-    const a = await staffBrowser(browser, 'registrar');
-    const b = await staffBrowser(browser, 'ict');
-    const lrn = uniqueLrn();
-    await encode(a.page, { lrn, last: 'Quiambao', first: `Lea ${tag(lrn)}` });
-
-    for (const { page } of [a, b]) await page.goto(`/reviews?search=${lrn}`);
-    const row = (p: typeof a.page) => p.getByRole('row').filter({ hasText: lrn });
-    await row(b.page)
-        .getByRole('button', { name: /^Reject/ })
-        .click();
-    await b.page.getByRole('dialog').getByLabel('Reason').fill('Wrong LRN');
-    await row(a.page)
-        .getByRole('button', { name: /^Approve/ })
-        .click();
-    await expect(a.page.getByRole('dialog')).toContainText(lrn);
-
-    await Promise.all([
-        a.page.getByRole('dialog').getByRole('button', { name: 'Yes, approve' }).click(),
-        b.page.getByRole('dialog').getByRole('button', { name: 'Reject' }).click(),
-    ]);
-
-    const approved = a.page.getByRole('status').filter({ hasText: 'Approved' });
-    const rejected = b.page.getByRole('status').filter({ hasText: 'Rejected' });
-    const refused = (p: typeof a.page) => p.getByRole('alert').filter({ hasText: 'already' });
-    await expect(approved.or(refused(a.page))).toBeVisible();
-    await expect(rejected.or(refused(b.page))).toBeVisible();
-    expect((await approved.count()) + (await rejected.count())).toBe(1);
-
-    await a.context.close();
-    await b.context.close();
-});
-
-test('Approve All lists every learner it will approve before anything is approved', async ({ browser }) => {
+test('the LRN, name, birth date and sex are locked after enrolling', async ({ browser }) => {
     const reg = await staffBrowser(browser, 'registrar');
+    const ict = await staffBrowser(browser, 'ict');
     const lrn = uniqueLrn();
-    await encode(reg.page, { lrn, last: 'Listahan', first: `Bea ${tag(lrn)}` });
+    await encode(reg.page, { lrn, last: 'Tama', first: `Lito ${tag(lrn)}` });
+    await reg.page.goto(`/enrollments?search=${lrn}`);
+    await reg.page.getByRole('link', { name: /^TAMA, LITO/ }).first().click();
+    await reg.page.waitForURL(/\/enrollments\/\d+$/);
+    const id = reg.page.url().match(/enrollments\/(\d+)/)![1];
 
-    await reg.page.goto(`/reviews?search=${lrn}`);
-    await reg.page.getByRole('button', { name: 'Approve All' }).click();
-    const dialog = reg.page.getByRole('dialog');
-    await expect(dialog.getByRole('cell', { name: new RegExp(`LISTAHAN, BEA ${tag(lrn)}`) })).toBeVisible();
-    await expect(dialog).toContainText(`LRN ${lrn}`);
-    await dialog.getByRole('button', { name: 'Cancel' }).click();
-    // Nothing was approved.
-    await expect(reg.page.getByRole('row').filter({ hasText: lrn })).toBeVisible();
+    // The ICT Coordinator may edit records, but not who the learner is.
+    await ict.page.goto(`/enrollments/${id}/edit`);
+    await expect(ict.page.getByLabel(/^Last Name \*/)).toHaveAttribute('readonly', '');
+    await expect(ict.page.getByText('Ask the Registrar if one of them is wrong.')).toBeVisible();
+    await expect(ict.page.getByRole('button', { name: 'Correct them' })).toHaveCount(0);
+
+    // The Registrar corrects one, with a reason that goes to the audit log.
+    await reg.page.goto(`/enrollments/${id}/edit`);
+    await reg.page.getByRole('button', { name: 'Correct them' }).click();
+    await reg.page.getByLabel('Birthdate').fill('05/21/2009');
+    await reg.page.getByRole('button', { name: 'Save Changes' }).click();
+    await expect(reg.page.getByText('Give the reason for the correction')).toBeVisible();
+    await reg.page.getByLabel('Reason for the correction').fill('From the PSA birth certificate');
+    await reg.page.getByRole('button', { name: 'Save Changes' }).click();
+    await expect(reg.page.getByRole('status').filter({ hasText: 'Changes saved.' })).toBeVisible();
+    await expect(reg.page.getByText('Reason for correction: From the PSA birth certificate')).toBeVisible();
 
     await reg.context.close();
+    await ict.context.close();
 });
 
-test('an adviser requests a change; the registrar approves it from Review Enrollments', async ({ browser }) => {
+test('an adviser requests a change; the registrar approves it from Change Requests', async ({ browser }) => {
     const registrar = await staffBrowser(browser, 'registrar');
     const adviser = await staffBrowser(browser, 'adviser');
     const lrn = uniqueLrn();
     await encode(registrar.page, { lrn, last: 'Dizon', first: `Rey ${tag(lrn)}` });
-    await approve(registrar.page, lrn);
 
     await adviser.page.goto(`/enrollments?search=${lrn}`);
     await adviser.page
@@ -105,7 +97,7 @@ test('an adviser requests a change; the registrar approves it from Review Enroll
     await expect(adviser.page.getByRole('status').filter({ hasText: 'sent for approval' })).toBeVisible();
     await expect(adviser.page.getByText('Religion: ROMAN CATHOLIC').or(adviser.page.getByText('Religion:'))).toBeVisible();
 
-    await registrar.page.goto('/reviews?tab=revisions');
+    await registrar.page.goto('/change-requests');
     const card = registrar.page.locator('.panel', { hasText: `DIZON, REY ${tag(lrn)}` });
     await expect(card).toContainText('IGLESIA NI CRISTO');
     await card.getByRole('button', { name: 'Approve changes' }).click();
@@ -146,9 +138,9 @@ test('placing and removing a learner both ask first', async ({ browser }) => {
     const reg = await staffBrowser(browser, 'registrar');
     const lrn = uniqueLrn();
     await encode(reg.page, { lrn, last: 'Placido', first: `Ana ${tag(lrn)}` });
-    await approve(reg.page, lrn);
 
     const key = await staffBrowser(browser, 'keyteacher');
+    await clearSection(key, 'Integrity');
     await key.page.goto(`/section-assignments?grade=11&search=${lrn}`);
     await key.page.getByRole('listitem').filter({ hasText: lrn }).getByRole('checkbox').check();
     const picker = key.page.getByLabel('Section to place selected learners in');
@@ -178,9 +170,9 @@ test('learners can be dragged onto a section and back out, confirming each time'
     const reg = await staffBrowser(browser, 'registrar');
     const lrn = uniqueLrn();
     await encode(reg.page, { lrn, last: 'Hila', first: `Dina ${tag(lrn)}` });
-    await approve(reg.page, lrn);
 
     const key = await staffBrowser(browser, 'keyteacher');
+    await clearSection(key, 'Integrity');
     await key.page.goto(`/section-assignments?grade=11&search=${lrn}`);
     const learner = key.page.locator('li[draggable="true"]', { hasText: lrn });
     const integrity = key.page.locator('details', { hasText: 'Integrity' });
@@ -210,9 +202,9 @@ test('changing the strand of a placed learner warns that they leave the section'
     const reg = await staffBrowser(browser, 'registrar');
     const lrn = uniqueLrn();
     await encode(reg.page, { lrn, last: 'Lipat', first: `Rosa ${tag(lrn)}` });
-    await approve(reg.page, lrn);
 
     const key = await staffBrowser(browser, 'keyteacher');
+    await clearSection(key, 'Integrity');
     await key.page.goto(`/section-assignments?grade=11&search=${lrn}`);
     const data = JSON.parse((await key.page.locator('#app').getAttribute('data-page')) ?? '{}').props;
     const integrity = data.sections.find((s: { name: string }) => s.name === 'Integrity');
@@ -241,15 +233,14 @@ test('two people race for the last seat in a section: it never overfills', async
     const learners = [uniqueLrn(), uniqueLrn(), uniqueLrn()];
     for (const lrn of learners) {
         await encode(reg.page, { lrn, last: 'Seat', first: `Racer ${tag(lrn)}` });
-        await approve(reg.page, lrn);
     }
 
     const key = await staffBrowser(browser, 'keyteacher');
     const admin = await staffBrowser(browser, 'admin');
-    await key.page.goto('/section-assignments?grade=11');
-    const page = JSON.parse((await key.page.locator('#app').getAttribute('data-page')) ?? '{}');
-    const section = page.props.sections.find((s: { name: string }) => s.name === 'Integrity');
-    const ids = page.props.unassigned.filter((u: { lrn: string }) => learners.includes(u.lrn)).map((u: { id: number }) => u.id);
+    await clearSection(key, 'Integrity');
+    const props = await sectionPage(key);
+    const section = props.sections.find((s) => s.name === 'Integrity')!;
+    const ids = props.unassigned.filter((u) => learners.includes(u.lrn)).map((u) => u.id);
     expect(ids).toHaveLength(3);
     const free = section.capacity - section.learners.length;
 
@@ -383,9 +374,14 @@ test('advisers download SF1 and class lists; reports draw charts', async ({ brow
     await registrar.page.goto('/imports');
     const [template] = await Promise.all([
         registrar.page.waitForEvent('download'),
-        registrar.page.getByRole('link', { name: 'CSV Template' }).click(),
+        registrar.page.getByRole('link', { name: 'CSV', exact: true }).first().click(),
     ]);
     expect(template.suggestedFilename()).toBe('ENROLLMENT_ENCODING_TEMPLATE.csv');
+    const [returning] = await Promise.all([
+        registrar.page.waitForEvent('download'),
+        registrar.page.getByRole('link', { name: 'Excel Template' }).nth(1).click(),
+    ]);
+    expect(returning.suggestedFilename()).toBe('RETURNING_LEARNERS_TEMPLATE.xlsx');
     // A guide to filling in either template, with what not to type in ENROLLMENTSTATUS.
     const guide = registrar.page.getByRole('region', { name: 'How to fill in the template' });
     await expect(guide.getByRole('heading', { name: 'Enrollment status (column AL)' })).toBeVisible();

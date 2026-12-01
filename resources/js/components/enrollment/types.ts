@@ -55,6 +55,8 @@ export type LearnerForm = {
     /** The parent, guardian or adult learner was given the privacy notice. */
     privacy_notice_given: boolean;
     justification: string;
+    /** Why a locked detail (LRN, name, birth date, sex) is corrected. */
+    correction_reason: string;
     student_version: number;
     enrollment_version: number;
 };
@@ -102,6 +104,7 @@ export const emptyLearner: LearnerForm = {
     confirm_not_duplicate: false,
     privacy_notice_given: false,
     justification: '',
+    correction_reason: '',
     student_version: 0,
     enrollment_version: 0,
 };
@@ -161,3 +164,6 @@ export const learnerTypeChoices = [
     { group: 'IRREGULAR', type: 'repeater', irregular: true, label: 'Repeater' },
     { group: 'IRREGULAR', type: 'transferee', irregular: true, label: 'Transferee' },
 ] as const;
+
+/** Who the learner is: checked before saving, locked afterwards. */
+export const identityFields = ['lrn', 'last_name', 'first_name', 'middle_name', 'extension_name', 'birthdate', 'sex'] as const;

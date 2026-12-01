@@ -6,7 +6,7 @@ const menu = [
     'My Section',
     'My Classes',
     'New Enrollment',
-    'Review Enrollments',
+    'Change Requests',
     'Learners',
     'Sections',
     'Assign to Sections',
@@ -23,20 +23,20 @@ const headings = ['Enrollment', 'Sections', 'Administration'];
 const expected: Record<string, { items: string[]; groups: string[] }> = {
     admin: { items: menu.filter((m) => !['My Section', 'My Classes'].includes(m)), groups: headings },
     ict: {
-        items: ['Dashboard', 'New Enrollment', 'Review Enrollments', 'Learners', 'School Years', 'User Accounts', 'Audit Log'],
+        items: ['Dashboard', 'New Enrollment', 'Change Requests', 'Learners', 'School Years', 'User Accounts'],
         groups: ['Enrollment', 'Administration'],
     },
     registrar: {
-        items: ['Dashboard', 'Reports', 'New Enrollment', 'Review Enrollments', 'Learners', 'User Accounts', 'Audit Log'],
+        items: ['Dashboard', 'Reports', 'New Enrollment', 'Change Requests', 'Learners', 'User Accounts'],
         groups: ['Enrollment', 'Administration'],
     },
     keyteacher: { items: ['Dashboard', 'Learners', 'Sections', 'Assign to Sections', 'Strands'], groups: ['Enrollment', 'Sections'] },
-    adviser: { items: ['Dashboard', 'My Section', 'New Enrollment', 'Review Enrollments', 'Learners'], groups: ['Enrollment'] },
+    adviser: { items: ['Dashboard', 'My Section', 'New Enrollment', 'Learners'], groups: ['Enrollment'] },
     subject: { items: ['Dashboard', 'My Classes'], groups: [] },
 };
 
 // Whole names only: "Sections" must not match "Assign to Sections", and the
-// Review link also carries its pending count.
+// Change Requests link also carries its count.
 const linkName = (item: string) => new RegExp(`^${item}( \\d+\\+? waiting)?$`);
 
 for (const [username, { items, groups }] of Object.entries(expected)) {
@@ -54,13 +54,14 @@ for (const [username, { items, groups }] of Object.entries(expected)) {
     });
 }
 
-test('the menu shows how many enrollments are waiting for review', async ({ page }) => {
-    await login(page, 'registrar');
-    const review = page
-        .getByRole('navigation', { name: 'Main' })
-        .first()
-        .getByRole('link', { name: /^Review Enrollments/ });
-    await expect(review).toHaveAccessibleName(/^Review Enrollments \d+\+? waiting$/);
+test('only the Administrator opens the audit log', async ({ page }) => {
+    for (const username of ['registrar', 'ict', 'keyteacher', 'adviser']) {
+        await login(page, username);
+        expect((await page.goto('/audit-log'))?.status(), username).toBe(403);
+        await page.context().clearCookies();
+    }
+    await login(page, 'admin');
+    expect((await page.goto('/audit-log'))?.status()).toBe(200);
 });
 
 test('typing a forbidden address is refused by the server', async ({ page }) => {
@@ -69,7 +70,7 @@ test('typing a forbidden address is refused by the server', async ({ page }) => 
         '/users',
         '/enrollments',
         '/enrollments/create',
-        '/reviews',
+        '/change-requests',
         '/sections',
         '/reports',
         '/analytics',

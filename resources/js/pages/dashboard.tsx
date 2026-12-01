@@ -3,6 +3,7 @@ import { BarChart, DonutChart, LineChart, Meter, TableToggle } from '@/component
 import { Icon } from '@/components/icon';
 import { type IconName } from '@/components/icons';
 import { PageHeader } from '@/components/page-header';
+import { BarangayChart } from '@/components/share-table';
 import { TableSkeleton, TilesSkeleton } from '@/components/skeleton';
 import { StatCard } from '@/components/stat-card';
 import { useCan } from '@/hooks/use-can';
@@ -51,9 +52,11 @@ interface Props {
     // Loaded right after the page; undefined until then.
     monitoring?: Monitoring | null;
     daily?: DailyRow[];
-    review: {
-        pending: number;
-        recent: { id: number; name: string; grade_level: number; strand: string | null; encoded_on: string | null }[];
+    barangays?: { label: string; total: number }[];
+    encoding: {
+        today: number;
+        unplaced: number;
+        recent: { id: number; name: string; grade_level: number; strand: string | null; section: string | null; encoded_on: string | null }[];
         revisions: number | null;
         transferees: number;
     } | null;
@@ -81,12 +84,23 @@ const dateFormat = new Intl.DateTimeFormat('en-PH', { month: 'short', day: 'nume
 
 const quickActions: { label: string; href: string; icon: IconName; ability: Ability }[] = [
     { label: 'New Enrollment', href: '/enrollments/create', icon: 'person_add', ability: 'encode-enrollments' },
-    { label: 'Review Enrollments', href: '/reviews', icon: 'rate_review', ability: 'review-enrollments' },
+    { label: 'Change Requests', href: '/change-requests', icon: 'rate_review', ability: 'edit-enrollments' },
     { label: 'Search Students', href: '/enrollments', icon: 'search', ability: 'view-enrollments' },
     { label: 'Import Spreadsheet', href: '/imports', icon: 'upload_file', ability: 'import-enrollments' },
 ];
 
-export default function Dashboard({ schoolYears, selectedYear, monitoring, daily, review, mySections, sectionOverview, teaching, system }: Props) {
+export default function Dashboard({
+    schoolYears,
+    selectedYear,
+    monitoring,
+    daily,
+    barangays,
+    encoding,
+    mySections,
+    sectionOverview,
+    teaching,
+    system,
+}: Props) {
     const { auth } = usePage<AuthedData>().props;
     const can = useCan();
     const actions = quickActions.filter((a) => can(a.ability));
@@ -142,7 +156,21 @@ export default function Dashboard({ schoolYears, selectedYear, monitoring, daily
                 </Deferred>
             )}
 
-            <RoleBlocks review={review} mySections={mySections} sectionOverview={sectionOverview} teaching={teaching} system={system} />
+            {can('view-reports') && (
+                <Deferred data="barangays" fallback={<TableSkeleton what="learners by barangay" rows={6} columns={2} />}>
+                    <>
+                        {barangays && barangays.length > 0 && (
+                            <section className="panel mb-8 p-5">
+                                <h2 className="mb-1 text-lg font-semibold text-slate-900">Where learners live</h2>
+                                <p className="mb-4 text-sm text-slate-500">Enrolled learners by barangay. The full list is on Reports.</p>
+                                <BarangayChart rows={barangays} />
+                            </section>
+                        )}
+                    </>
+                </Deferred>
+            )}
+
+            <RoleBlocks encoding={encoding} mySections={mySections} sectionOverview={sectionOverview} teaching={teaching} system={system} />
 
             {actions.length > 0 && (
                 <section>
@@ -525,52 +553,55 @@ function Block({ title, action, children }: { title: string; action?: React.Reac
 }
 
 function RoleBlocks({
-    review,
+    encoding,
     mySections,
     sectionOverview,
     teaching,
     system,
-}: Pick<Props, 'review' | 'mySections' | 'sectionOverview' | 'teaching' | 'system'>) {
+}: Pick<Props, 'encoding' | 'mySections' | 'sectionOverview' | 'teaching' | 'system'>) {
     const can = useCan();
-    if (!review && !mySections && !sectionOverview && !teaching && !system) return null;
+    if (!encoding && !mySections && !sectionOverview && !teaching && !system) return null;
 
     return (
         <div className="mb-8 grid grid-cols-1 gap-6 xl:grid-cols-2">
-            {review && (
+            {encoding && (
                 <Block
-                    title="Pending Enrollments"
+                    title="Recently Enrolled"
                     action={
-                        <Link href="/reviews" className="text-primary text-sm font-medium hover:underline">
+                        <Link href="/enrollments" className="text-primary text-sm font-medium hover:underline">
                             View All →
                         </Link>
                     }
                 >
                     <div className="mb-4 flex flex-wrap gap-6 text-sm">
                         <span>
-                            <span className="text-2xl font-bold text-orange-500 tabular-nums">{review.pending}</span> waiting for review
+                            <span className="text-primary text-2xl font-bold tabular-nums">{encoding.today}</span> enrolled today
                         </span>
-                        {review.revisions !== null && (
-                            <span>
-                                <span className="text-2xl font-bold text-indigo-500 tabular-nums">{review.revisions}</span> revision requests
-                            </span>
+                        <span>
+                            <span className="text-2xl font-bold text-orange-500 tabular-nums">{encoding.unplaced}</span> without a section
+                        </span>
+                        {encoding.revisions !== null && (
+                            <Link href="/change-requests" className="hover:underline">
+                                <span className="text-2xl font-bold text-indigo-500 tabular-nums">{encoding.revisions}</span> change requests
+                            </Link>
                         )}
                         <span>
-                            <span className="text-2xl font-bold text-slate-900 tabular-nums">{review.transferees}</span> transferees
+                            <span className="text-2xl font-bold text-slate-900 tabular-nums">{encoding.transferees}</span> transferees
                         </span>
                     </div>
-                    {review.recent.length === 0 ? (
-                        <p className="text-sm text-slate-500">Nothing is waiting for review.</p>
+                    {encoding.recent.length === 0 ? (
+                        <p className="text-sm text-slate-500">No one is enrolled yet this school year.</p>
                     ) : (
                         <table className="w-full text-left text-sm">
                             <thead className="table-head">
                                 <tr>
                                     <th className="px-3 py-2 font-medium">Student Name</th>
-                                    <th className="px-3 py-2 font-medium">Grade Level</th>
+                                    <th className="px-3 py-2 font-medium">Grade and Section</th>
                                     <th className="px-3 py-2 font-medium">Date</th>
                                 </tr>
                             </thead>
                             <tbody className="divide-y divide-slate-100">
-                                {review.recent.map((r) => (
+                                {encoding.recent.map((r) => (
                                     <tr key={r.id}>
                                         <td className="px-3 py-2">
                                             <Link
@@ -583,6 +614,7 @@ function RoleBlocks({
                                         <td className="px-3 py-2 text-slate-600">
                                             Grade {r.grade_level}
                                             {r.strand ? ` · ${r.strand}` : ''}
+                                            {r.section ? ` · ${r.section}` : <span className="text-orange-600"> · no section yet</span>}
                                         </td>
                                         <td className="px-3 py-2 text-slate-600">{r.encoded_on}</td>
                                     </tr>

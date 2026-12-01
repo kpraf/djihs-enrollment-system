@@ -16,6 +16,16 @@ class Student extends Model
     /** @use HasFactory<StudentFactory> */
     use Auditable, HasFactory, HasLockVersion;
 
+    /**
+     * The details that say who the learner is. They are double-checked
+     * before an enrollment is saved and locked afterwards: only someone with
+     * the CorrectIdentity permission can change them, giving a reason.
+     */
+    public const IDENTITY = ['lrn', 'last_name', 'first_name', 'middle_name', 'extension_name', 'birthdate', 'sex'];
+
+    /** The reason for correcting an identity detail, written to the audit log with the change. */
+    public ?string $auditReason = null;
+
     protected $fillable = [
         'lrn', 'last_name', 'first_name', 'middle_name', 'extension_name', 'birthdate', 'sex',
         'religion', 'mother_tongue',

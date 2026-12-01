@@ -52,7 +52,7 @@ class DemoSeeder extends Seeder
                     : ['grade_level' => $grade, 'strand_id' => null]),
                 'school_year_id' => $year->id,
                 'encoded_by' => $encoder?->id,
-                'status' => fake()->randomElement([...array_fill(0, 8, EnrollmentStatus::Enrolled), EnrollmentStatus::Pending, EnrollmentStatus::Cancelled]),
+                'status' => fake()->randomElement([...array_fill(0, 8, EnrollmentStatus::Enrolled), EnrollmentStatus::Dropped, EnrollmentStatus::Cancelled]),
             ])
             ->create();
 
@@ -84,6 +84,23 @@ class DemoSeeder extends Seeder
             }
             app(SectionAssigner::class)->autoAssign($year->id, $grade, null);
         }
-        Enrollment::where('school_year_id', $year->id)->whereNotNull('section_id')->inRandomOrder()->limit(30)->update(['section_id' => null]);
+        // A few enrolled after every seat was taken, for the Key Teacher to place.
+        Enrollment::where('school_year_id', $year->id)->whereNotNull('section_id')->inRandomOrder()->limit(8)->update(['section_id' => null]);
+
+        // Learners from last school year who haven't enrolled yet: typing one
+        // of their LRNs on New Enrollment fills in their details and next grade.
+        $last = SchoolYear::firstOrCreate(['start_year' => $year->start_year - 1], ['is_active' => false, 'is_enrollment_open' => false]);
+        Enrollment::factory()
+            ->count(40)
+            ->sequence(fn () => [
+                ...(($grade = fake()->randomElement([7, 8, 9, 10, 11])) === 11
+                    ? ['grade_level' => 11, 'strand_id' => $strands->random()->id]
+                    : ['grade_level' => $grade, 'strand_id' => null]),
+                'school_year_id' => $last->id,
+                'encoded_by' => $encoder?->id,
+                'status' => EnrollmentStatus::Enrolled,
+                'encoded_on' => $last->start_year.'-06-'.fake()->numberBetween(10, 28),
+            ])
+            ->create();
     }
 }

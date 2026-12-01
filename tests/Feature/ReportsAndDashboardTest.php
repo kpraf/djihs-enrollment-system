@@ -67,7 +67,7 @@ class ReportsAndDashboardTest extends TestCase
         $b = SchoolYear::factory()->active()->create(['start_year' => 2026]);
         Enrollment::factory()->count(3)->enrolled()->create(['school_year_id' => $a->id, 'grade_level' => 11, 'strand_id' => Strand::first()->id]);
         Enrollment::factory()->count(5)->enrolled()->create(['school_year_id' => $b->id, 'grade_level' => 11, 'strand_id' => Strand::first()->id]);
-        Enrollment::factory()->create(['school_year_id' => $b->id, 'grade_level' => 11, 'strand_id' => Strand::first()->id, 'status' => EnrollmentStatus::Pending]);
+        Enrollment::factory()->create(['school_year_id' => $b->id, 'grade_level' => 11, 'strand_id' => Strand::first()->id, 'status' => EnrollmentStatus::Cancelled]);
         $registrar = User::factory()->role(Role::Registrar)->create();
 
         // Compared with the year before by default.
@@ -83,7 +83,7 @@ class ReportsAndDashboardTest extends TestCase
                     ->where('table.0.before', 3)
                     ->has('trends', 2)
                     ->has('strandTrends', 1)
-                    ->where('attention.0.count', 1, 'One enrollment is waiting for review.')));
+                    ->where('attention.0.label', 'Change requests waiting')->where('attention.0.count', 0)));
         // "No comparison" turns the comparison off.
         $this->actingAs($registrar)->get('/reports?compare=0')->assertInertia(fn ($p) => $p->where('summary.before', null)
             ->loadDeferredProps('table', fn ($r) => $r->where('table.0.before', null)));
@@ -123,12 +123,12 @@ class ReportsAndDashboardTest extends TestCase
     {
         SchoolYear::factory()->active()->create();
         $expect = [
-            Role::Registrar->value => ['review' => true, 'mySections' => false, 'sectionOverview' => false, 'teaching' => false, 'system' => false],
-            Role::Adviser->value => ['review' => true, 'mySections' => true, 'sectionOverview' => false, 'teaching' => false, 'system' => false],
-            Role::KeyTeacher->value => ['review' => false, 'mySections' => false, 'sectionOverview' => true, 'teaching' => false, 'system' => false],
-            Role::SubjectTeacher->value => ['review' => false, 'mySections' => false, 'sectionOverview' => false, 'teaching' => true, 'system' => false],
-            Role::IctCoordinator->value => ['review' => true, 'mySections' => false, 'sectionOverview' => false, 'teaching' => false, 'system' => true],
-            Role::Admin->value => ['review' => true, 'mySections' => false, 'sectionOverview' => true, 'teaching' => false, 'system' => true],
+            Role::Registrar->value => ['encoding' => true, 'mySections' => false, 'sectionOverview' => false, 'teaching' => false, 'system' => false],
+            Role::Adviser->value => ['encoding' => true, 'mySections' => true, 'sectionOverview' => false, 'teaching' => false, 'system' => false],
+            Role::KeyTeacher->value => ['encoding' => false, 'mySections' => false, 'sectionOverview' => true, 'teaching' => false, 'system' => false],
+            Role::SubjectTeacher->value => ['encoding' => false, 'mySections' => false, 'sectionOverview' => false, 'teaching' => true, 'system' => false],
+            Role::IctCoordinator->value => ['encoding' => true, 'mySections' => false, 'sectionOverview' => false, 'teaching' => false, 'system' => true],
+            Role::Admin->value => ['encoding' => true, 'mySections' => false, 'sectionOverview' => true, 'teaching' => false, 'system' => true],
         ];
 
         foreach ($expect as $role => $blocks) {

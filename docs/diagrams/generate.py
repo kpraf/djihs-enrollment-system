@@ -11,7 +11,7 @@ notations:
   Figure 7  Old and new system       architecture and comparison table
   Figure 8  Use cases                UML 2 use case diagram
   Figure 9  Deployment               UML 2 deployment diagram with logos
-  Figures 10-13  Sequence diagrams   UML 2: encoding, review, import, sign-in
+  Figures 10-13  Sequence diagrams   UML 2: encoding, the last seat, import, sign-in
 
     pip install matplotlib pillow
     python3 docs/diagrams/generate.py
@@ -223,7 +223,7 @@ def architecture(pdf):
         if i < 5:
             ax.annotate("", xy=(sx + sw + 0.2, r2), xytext=(sx + sw, r2), arrowprops=dict(arrowstyle="-|>", color=LINE, lw=1.0, mutation_scale=8, shrinkA=0, shrinkB=0))
     ax.text(X[0], cap2, "Modules", fontsize=7.9, color=MUTED, va="center")
-    ax.text(X[0], r3, "Enrollment  ·  Review and revisions  ·  Documents  ·  Sections and placement  ·  Reports and DepEd forms  ·  "
+    ax.text(X[0], r3, "Enrollment and automatic sectioning  ·  Change requests  ·  Documents  ·  Sections  ·  Reports and DepEd forms  ·  "
             "Import and export  ·  Accounts and school years  ·  Audit log", fontsize=8.4, va="center")
 
     # Data
@@ -299,9 +299,9 @@ def context(pdf):
             line(ax, [(far, yy), (near, yy)])
             label(ax, mid, yy - 0.13, outflow, size=7.9, va="top", bg=False)
 
-    h_pair("Registrar", 0.6, 4.05, "learner details, review\ndecisions, school workbook", "pending list, reports", True)
+    h_pair("Registrar", 0.6, 4.05, "learner details, corrections,\nschool workbook", "change requests, reports", True)
     h_pair("Adviser", 0.6, 2.9, "learner details,\nchange requests", "class list, SF1", True)
-    h_pair("Key Teacher", 10.9, 4.05, "sections, strands,\nplacements", "unplaced learners", False)
+    h_pair("Key Teacher", 10.9, 4.05, "sections, strands,\nmoves to another section", "learners without a seat", False)
     h_pair("Subject Teacher", 10.9, 2.9, None, "class lists", False)
 
     def v_pair(name, x, inflow, outflow, lx_in, lx_out, y_in, y_out):
@@ -314,8 +314,8 @@ def context(pdf):
             line(ax, [(lx_out, py + ph), (lx_out, 6.1)])
             label(ax, lx_out + 0.1, y_out, outflow, size=7.9, ha="left", bg=False)
 
-    v_pair("ICT Coordinator", 4.7, "accounts,\nschool years", "audit log,\nbackup", 5.6, 5.95, 5.6, 5.3)
-    v_pair("Administrator", 6.95, "accounts, role\npermissions,\ndecisions", "DepEd\nindicators", 7.4, 7.75, 5.75, 5.6)
+    v_pair("ICT Coordinator", 4.7, "accounts,\nschool years", "backup", 5.6, 5.95, 5.6, 5.3)
+    v_pair("Administrator", 6.95, "accounts, role\npermissions", "audit log,\nDepEd\nindicators", 7.4, 7.75, 5.75, 5.6)
 
     entity(ax, 5.74, 0.95, ew, eh, "DepEd")
     line(ax, [(6.67, py), (6.67, 1.65)])
@@ -338,7 +338,7 @@ def dfd_level1(pdf):
         return stores[sid][1] + sh * f
 
     # Left: processes that write learners and enrollments.
-    L = {"1.0": ("Encode\nenrollment", 6.8), "6.0": ("Import\nworkbook", 5.0), "2.0": ("Review\nenrollment", 3.3)}
+    L = {"1.0": ("Encode and\nplace learner", 6.8), "6.0": ("Import\nworkbook", 5.0), "2.0": ("Correct\nrecords", 3.3)}
     # Right: sections, reports, administration.
     Rp = {"4.0": ("Generate reports\nand forms", 6.2), "3.0": ("Manage\nsections", 4.55), "5.0": ("Manage accounts,\nroles, school years", 2.15)}
     lx, rx = 3.05, 8.45
@@ -365,6 +365,10 @@ def dfd_level1(pdf):
     line(ax, [lp("6.0", 0.75), sl("D1", 0.2)])
     line(ax, [lp("6.0", 0.45), sl("D2", 0.4)])
     line(ax, [lp("2.0", 0.7), sl("D2", 0.1)], arrow_start=True)
+    line(ax, [lp("2.0", 0.9), sl("D1", 0.05)], arrow_start=True)
+    # Both read the free seats in Sections to place each learner (first come, first served).
+    line(ax, [sl("D3", 0.85), lp("1.0", 0.08)])
+    line(ax, [sl("D3", 0.55), lp("6.0", 0.12)])
 
     line(ax, [sr("D1"), rp("4.0", 0.75)])
     line(ax, [sr("D2", 0.75), rp("4.0", 0.45)])
@@ -395,12 +399,12 @@ def dfd_level1(pdf):
 
     ent_left("Encoder\n(Registrar, Adviser)", "1.0", "enrollment\ndetails")
     ent_left("Registrar", "6.0", "workbook file")
-    ent_left("Reviewer\n(Registrar,\nICT, Adviser)", "2.0", "decision", "pending list")
+    ent_left("Registrar,\nAdviser", "2.0", "corrections,\nchange requests", "requests to\napprove")
     ent_right("DepEd", "4.0", "SF1", False)
     entity(ax, rx + (pw - ew) / 2, 7.65, ew, 0.55, "All staff")
     line(ax, [(rx + pw / 2, 6.2 + ph), (rx + pw / 2, 7.65)])
     label(ax, rx + pw / 2 + 0.1, 7.43, "reports, class lists", size=7.6, ha="left", bg=False)
-    ent_right("Key Teacher", "3.0", "sections,\nplacements", True)
+    ent_right("Key Teacher", "3.0", "sections,\nmoves", True)
     ent_right("ICT Coordinator,\nAdministrator", "5.0", "accounts, role\npermissions,\nschool years", True)
 
     store(ax, sx, 0.95, sw, sh, "D6", "Audit log")
@@ -429,15 +433,19 @@ def end(ax, cx, cy):
 
 # --- Figure 4: activity diagram -------------------------------------------------------
 def activity(pdf):
-    fig, ax = figure(8.5, 11, 4, "Activity diagram: encoding and approving an enrollment")
-    lanes = ["Encoder\n(Registrar or Adviser)", "System", "Key Teacher", "Reviewer\n(Registrar, ICT or Adviser)"]
-    x0, lw_, top, bottom = 0.45, 1.9, 10.55, 0.95
+    """New Enrollment after the consultation with the dean: the encoder checks
+    the details in a dialog, the learner is enrolled at once and placed in the
+    first section with a seat. EnrollmentForm (enrollment-form.tsx),
+    StudentLookupController, NextGrade, EnrollLearner, SectionAssigner::place."""
+    fig, ax = figure(8.5, 11, 4, "Activity diagram: encoding an enrollment")
+    lanes = ["Encoder\n(Registrar or Adviser)", "System", "Key Teacher"]
+    x0, lw_, top, bottom = 0.45, 2.53, 10.55, 0.95
     for i, name in enumerate(lanes):
         x = x0 + i * lw_
         ax.add_patch(Rectangle((x, bottom), lw_, top - bottom, facecolor=WHITE, edgecolor=LINE, lw=LW, zorder=0))
         ax.add_patch(Rectangle((x, top - 0.55), lw_, 0.55, facecolor=TINT, edgecolor=LINE, lw=LW, zorder=0.5))
         ax.text(x + lw_ / 2, top - 0.275, name, ha="center", va="center", fontsize=8.6, fontweight="bold", zorder=1, linespacing=1.15)
-    E, S, K, R = (x0 + lw_ * (i + 0.5) for i in range(4))
+    E, S, K = (x0 + lw_ * (i + 0.5) for i in range(3))
     hw, h1, h2 = 0.775, 0.21, 0.24  # half width; half height of one- and two-line actions
     g = 7.4  # guard text size
 
@@ -448,101 +456,102 @@ def activity(pdf):
     line(ax, [(E + hw, 9.2), (S - hw, 9.2)])
     decision(ax, S, 8.5)
     line(ax, [(S, 9.2 - h1), (S, 8.74)])
-    label(ax, S + 0.08, 8.1, "[enrolled\nthis year]", size=g, ha="left", bg=False)
-    action(ax, S + 0.0, 7.65, "Show existing\nrecord", h=0.48)
-    line(ax, [(S, 8.26), (S, 7.65 + h2)])
-    end(ax, S, 7.05)
-    line(ax, [(S, 7.65 - h2), (S, 7.18)])
 
-    line(ax, [(S - 0.24, 8.5), (E, 8.5), (E, 7.65 + h2)])
-    label(ax, E + 0.75, 8.6, "[else]", size=g, bg=False)
-    action(ax, E, 7.65, "Fill in learner\ndetails", h=0.48)
-    action(ax, E, 6.95, "Confirm privacy\nnotice given", h=0.48)
-    line(ax, [(E, 7.65 - h2), (E, 6.95 + h2)])
-    decision(ax, E, 6.3)  # merge: first submission or resubmission
-    line(ax, [(E, 6.95 - h2), (E, 6.54)])
-    action(ax, E, 5.7, "Submit form")
-    line(ax, [(E, 6.06), (E, 5.7 + h1)])
+    # Already enrolled this school year: show it and stop.
+    action(ax, S, 7.85, "Show existing\nrecord", h=0.48)
+    line(ax, [(S, 8.26), (S, 7.85 + h2)])
+    label(ax, S + 0.08, 8.15, "[enrolled this year]", size=g, ha="left", bg=False)
+    end(ax, S, 7.25)
+    line(ax, [(S, 7.85 - h2), (S, 7.38)])
 
-    action(ax, S, 5.7, "Validate and\nlock record", h=0.48)
-    line(ax, [(E + hw, 5.7), (S - hw, 5.7)])
-    action(ax, S, 5.0, "Save as Pending")
-    line(ax, [(S, 5.7 - h2), (S, 5.0 + h1)])
-    action(ax, R, 5.0, "Review\nenrollment", h=0.48)
-    line(ax, [(S + hw, 5.0), (R - hw, 5.0)])
-    decision(ax, R, 4.3)
-    line(ax, [(R, 5.0 - h2), (R, 4.54)])
+    # New learner: the encoder types everything.
+    action(ax, E, 7.85, "Fill in learner\ndetails", h=0.48)
+    line(ax, [(S - 0.24, 8.5), (E, 8.5), (E, 7.85 + h2)])
+    label(ax, E + 0.9, 8.62, "[new]", size=g, bg=False)
+    decision(ax, E, 6.5)  # merge
+    line(ax, [(E, 7.85 - h2), (E, 6.74)])
 
-    action(ax, S, 4.3, "Set status to\nEnrolled", h=0.48)
-    line(ax, [(R - 0.24, 4.3), (S + hw, 4.3)])
-    label(ax, R - 0.62, 4.42, "[approve]", size=g, bg=False)
-    action(ax, R, 3.55, "Return with\nreason", h=0.48)
-    line(ax, [(R, 4.06), (R, 3.55 + h2)])
-    label(ax, R + 0.08, 3.9, "[reject]", size=g, ha="left", bg=False)
+    # On record from last year: details and the next grade come from the record.
+    action(ax, S, 6.5, "Fill in from record,\nnext grade, strand", w=1.75, h=0.48)
+    line(ax, [(S + 0.24, 8.5), (S + 1.05, 8.5), (S + 1.05, 6.5), (S + 0.875, 6.5)])
+    label(ax, S + 0.32, 8.66, "[on record from\nlast year]", size=g, ha="left", va="bottom", bg=False)
+    line(ax, [(S - 0.875, 6.5), (E + 0.24, 6.5)])
 
-    action(ax, K, 3.45, "Assign to\nsection", h=0.48)
-    line(ax, [(S, 4.3 - h2), (S, 3.88), (K, 3.88), (K, 3.45 + h2)])
-    decision(ax, S, 2.85)
-    line(ax, [(K - hw, 3.3), (S, 3.3), (S, 3.09)])
-    line(ax, [(S + 0.24, 2.85), (K, 2.85), (K, 3.45 - h2)])
-    label(ax, K - 0.45, 2.73, "[section full]", size=g, bg=False)
-    action(ax, S, 1.95, "Save placement")
-    line(ax, [(S, 2.61), (S, 1.95 + h1)])
-    label(ax, S + 0.08, 2.47, "[seat free]", size=g, ha="left", bg=False)
-    end(ax, S, 1.35)
-    line(ax, [(S, 1.95 - h1), (S, 1.48)])
+    action(ax, E, 5.85, "Confirm privacy\nnotice given", h=0.48)
+    line(ax, [(E, 6.26), (E, 5.85 + h2)])
+    action(ax, E, 5.15, "Submit")
+    line(ax, [(E, 5.85 - h2), (E, 5.15 + h1)])
+    action(ax, S, 5.15, "Show the details\nto check", h=0.48)
+    line(ax, [(E + hw, 5.15), (S - hw, 5.15)])
+    decision(ax, E, 4.45)
+    line(ax, [(S, 5.15 - h2), (S, 4.45), (E + 0.24, 4.45)])
+    label(ax, S + 0.08, 4.68, "compare with the PSA\ncertificate, report card", size=g, ha="left", bg=False)
 
-    action(ax, E, 2.3, "Correct\ndetails", h=0.48)
-    line(ax, [(R, 3.55 - h2), (R, 2.3), (E + hw, 2.3)])
-    line(ax, [(E - hw, 2.3), (x0 + 0.14, 2.3), (x0 + 0.14, 6.3), (E - 0.24, 6.3)])
-    label(ax, x0 + 0.14, 4.3, "resubmit", size=g, ha="center")
+    # Something wrong: back to the form.
+    line(ax, [(E - 0.24, 4.45), (x0 + 0.14, 4.45), (x0 + 0.14, 6.5), (E - 0.24, 6.5)])
+    label(ax, x0 + 0.14, 5.5, "[wrong]\nfix", size=g, ha="center")
+
+    action(ax, E, 3.7, "Yes, enroll")
+    line(ax, [(E, 4.21), (E, 3.7 + h1)])
+    label(ax, E + 0.08, 4.04, "[correct]", size=g, ha="left", bg=False)
+    action(ax, S, 3.7, "Enroll; lock LRN,\nname, birth date, sex", w=1.85, h=0.48)
+    line(ax, [(E + hw, 3.7), (S - 0.925, 3.7)])
+    decision(ax, S, 2.95)
+    line(ax, [(S, 3.7 - h2), (S, 3.19)])
+
+    action(ax, S, 2.2, "Place in first section\nwith a free seat", w=1.75, h=0.48)
+    line(ax, [(S, 2.71), (S, 2.2 + h2)])
+    label(ax, S + 0.08, 2.57, "[seat free]", size=g, ha="left", bg=False)
+    end(ax, S, 1.45)
+    line(ax, [(S, 2.2 - h2), (S, 1.58)])
+
+    action(ax, K, 2.95, "Place by hand\nwhen a seat opens", w=1.7, h=0.48)
+    line(ax, [(S + 0.24, 2.95), (K - 0.85, 2.95)])
+    label(ax, S + 0.3, 2.83, "[every section full]", size=g, ha="left", va="top", bg=False)
+    line(ax, [(K, 2.95 - h2), (K, 1.45), (S + 0.13, 1.45)])
     save(fig, "fig4-activity-enrollment", pdf)
 
 
 # --- Figure 5: state machine -------------------------------------------------------------
 def states(pdf):
-    fig, ax = figure(13.33, 7.4, 5, "State machine diagram of an enrollment's status")
+    """EnrollmentStatus (app/Enums/EnrollmentStatus.php) and EnrollmentWorkflow:
+    a learner is enrolled once the encoder has checked the details; there is no
+    review step since the consultation with the dean."""
+    fig, ax = figure(13.33, 6.9, 5, "State machine diagram of an enrollment's status")
     sw, sh = 1.75, 0.62
 
     def state(cx, cy, name, w=sw):
         ax.add_patch(FancyBboxPatch((cx - w / 2, cy - sh / 2), w, sh, boxstyle="round,pad=0,rounding_size=0.18", facecolor=WHITE, edgecolor=LINE, lw=LW, zorder=2))
         ax.text(cx, cy, name, ha="center", va="center", fontsize=9.5, fontweight="bold", zorder=3)
 
-    P, En, Rj = (2.7, 3.8), (6.3, 5.3), (6.3, 2.2)
-    start(ax, 0.9, P[1])
-    state(*P, "Pending")
-    line(ax, [(1.01, P[1]), (P[0] - sw / 2, P[1])])
-    label(ax, 1.4, P[1] + 0.17, "submit", size=8, bg=False)
-
+    En = (5.3, 3.75)
     state(*En, "Enrolled")
-    state(*Rj, "Rejected")
-    line(ax, [(P[0] + sw / 2, P[1] + 0.15), (4.45, P[1] + 0.15), (4.45, En[1]), (En[0] - sw / 2, En[1])])
-    label(ax, 4.55, 4.6, "approve", size=8, ha="left", bg=False)
-    line(ax, [(P[0] + sw / 2, P[1] - 0.15), (4.45, P[1] - 0.15), (4.45, Rj[1] + 0.12), (Rj[0] - sw / 2, Rj[1] + 0.12)])
-    label(ax, 4.55, 2.95, "reject [reason given]", size=8, ha="left", bg=False)
-    line(ax, [(Rj[0], Rj[1] - sh / 2), (Rj[0], 1.35), (P[0], 1.35), (P[0], P[1] - sh / 2)])
-    label(ax, 4.4, 1.22, "resubmit", size=8, va="top", bg=False)
-
-    start(ax, En[0] - 0.45, 6.55)
-    line(ax, [(En[0] - 0.45, 6.44), (En[0] - 0.45, En[1] + sh / 2)])
-    label(ax, En[0] - 0.55, 6.0, "import\nfrom workbook", size=8, ha="right", bg=False)
+    start(ax, 1.4, En[1])
+    line(ax, [(1.51, En[1]), (En[0] - sw / 2, En[1])])
+    label(ax, 2.95, En[1] + 0.12, "enroll\n[details checked]", size=8, va="bottom", bg=False)
+    start(ax, En[0] - 0.45, 5.55)
+    line(ax, [(En[0] - 0.45, 5.44), (En[0] - 0.45, En[1] + sh / 2)])
+    label(ax, En[0] - 0.55, 5.0, "import\nfrom workbook", size=8, ha="right", bg=False)
+    # Placement is not a status: the enrollment keeps its section, or waits for one.
+    ax.text(En[0], En[1] - 0.62, "placed in a section first\ncome, first served", ha="center", va="top", fontsize=7.6, color=MUTED, style="italic")
 
     # Composite state: the learner has left the school.
-    cx0, cy0, cw, ch = 9.25, 1.4, 3.6, 4.75
+    cx0, cy0, cw, ch = 9.25, 1.1, 3.6, 4.75
     ax.add_patch(FancyBboxPatch((cx0, cy0), cw, ch, boxstyle="round,pad=0,rounding_size=0.25", facecolor=WHITE, edgecolor=LINE, lw=LW, zorder=1))
     ax.plot([cx0, cx0 + cw], [cy0 + ch - 0.5, cy0 + ch - 0.5], color=LINE, lw=LW, zorder=1.5)
     ax.text(cx0 + cw / 2, cy0 + ch - 0.25, "Left the school", ha="center", va="center", fontsize=9.5, fontweight="bold")
-    subs = [("Cancelled", 4.95, "cancel"), ("Dropped", 3.75, "drop"), ("Transferred Out", 2.55, "transfer out")]
+    subs = [("Cancelled", 4.65, "cancel"), ("Dropped", 3.45, "drop"), ("Transferred Out", 2.25, "transfer out")]
     bus = [8.35, 7.95, 7.55]
     for i, ((name, y, ev), bx) in enumerate(zip(subs, bus)):
         state(cx0 + cw / 2 + 0.25, y, name, w=2.3)
         ys = En[1] + 0.18 - 0.18 * i
         line(ax, [(En[0] + sw / 2, ys), (bx, ys), (bx, y), (cx0 + cw / 2 + 0.25 - 1.15, y)])
         label(ax, cx0 - 0.08, y + 0.08, f"{ev}\n[reason given]", size=7.4, ha="right", va="bottom", bg=False)
-    # Restore leaves the composite state, whichever substate it is in.
-    line(ax, [(cx0 + cw / 2, cy0 + ch), (cx0 + cw / 2, 6.75), (En[0] + 0.45, 6.75), (En[0] + 0.45, En[1] + sh / 2)])
-    label(ax, 9.0, 6.88, "restore", size=8, va="bottom", bg=False)
-    ax.text(6.66, 0.72, "Every transition is written to the audit log with the user and the time.", ha="center", fontsize=8, color=MUTED, style="italic")
+    # Restore leaves the composite state, whichever substate it is in, and finds a seat again.
+    line(ax, [(cx0 + cw / 2, cy0 + ch), (cx0 + cw / 2, 6.3), (En[0] + 0.45, 6.3), (En[0] + 0.45, En[1] + sh / 2)])
+    label(ax, 8.6, 6.42, "restore  (gets a seat again)", size=8, va="bottom", bg=False)
+    ax.text(6.66, 0.62, "Every transition is written to the audit log with the user and the time. A seat is freed when a learner leaves.",
+            ha="center", fontsize=8, color=MUTED, style="italic")
     save(fig, "fig5-state-enrollment-status", pdf)
 
 
@@ -765,7 +774,7 @@ def use_cases(pdf):
         ("sections", "Manage\nSections\nand Strands"),
         ("search", "Search and\nView\nLearners"),
         ("encode", "Encode New\nEnrollment"),
-        ("review", "Review\nEnrollments"),
+        ("correct", "Correct LRN,\nName, Birth\nDate or Sex"),
         ("update", "Update\nLearner\nRecord"),
         ("docs", "Track\nSubmitted\nDocuments"),
         ("approve", "Approve\nChange\nRequests"),
@@ -825,11 +834,11 @@ def use_cases(pdf):
     left = [
         ("Subject\nTeacher", 2.0, ["login", "own", "export"]),
         ("Key Teacher", 4.3, ["login", "export", "sections", "search"]),
-        ("Adviser", 6.6, ["login", "own", "export", "search", "encode", "review", "update", "docs"]),
-        ("Registrar", 10.1, ["login", "search", "encode", "review", "update", "docs", "approve", "leave",
-                             "import", "users", "audit", "reports"]),
-        ("ICT\nCoordinator", 14.3, ["login", "search", "encode", "review", "update", "docs", "approve", "leave",
-                                    "import", "users", "audit", "years", "backup"]),
+        ("Adviser", 6.6, ["login", "own", "export", "search", "encode", "update", "docs"]),
+        ("Registrar", 10.1, ["login", "search", "encode", "correct", "update", "docs", "approve", "leave",
+                             "import", "users", "reports"]),
+        ("ICT\nCoordinator", 14.3, ["login", "search", "encode", "update", "docs", "approve", "leave",
+                                    "import", "users", "years", "backup"]),
     ]
     incoming = {k: [] for k, _ in main}
     for name, at, uses in left:
@@ -849,10 +858,10 @@ def use_cases(pdf):
         ("login", "Verify\nAccount\nand Role", "include"),
         ("login", "Accept\nConfidentiality\nAgreement", "extend"),
         ("export", "Log the\nData Export", "include"),
-        ("sections", "Assign\nLearners to\nSections", "extend"),
+        ("sections", "Move a\nLearner to\nAnother Section", "extend"),
         ("search", "Print\nLearner\nData Record", "extend"),
         ("encode", "Check for\nDuplicate\nLearner", "include"),
-        ("review", "Approve\nor Reject", "include"),
+        ("encode", "Place in First\nSection with\na Free Seat", "include"),
         ("update", "Send as\nChange\nRequest", "extend"),
         ("import", "Check File\nBefore\nImporting", "include"),
         ("users", "Assign\nRole", "include"),
@@ -1126,90 +1135,97 @@ class Sequence:
 
 
 def seq_encode(pdf):
-    """New Enrollment: app/Http/Controllers/StudentLookupController.php,
-    EnrollmentController::store and app/Services/Enrollment/EnrollLearner.php."""
-    S = Sequence(10, "Sequence diagram: encoding a new enrollment", [
+    """New Enrollment: StudentLookupController and NextGrade (the LRN check),
+    the check dialog in enrollment-form.tsx, EnrollmentController::store,
+    EnrollLearner and SectionAssigner::place."""
+    S = Sequence(10, "Sequence diagram: encoding an enrollment", [
         ("enc", "Encoder\n(Registrar or Adviser)", "actor"),
         ("form", "New Enrollment\nform (browser)", "box"),
         ("ctl", "Laravel\ncontrollers", "box"),
-        ("svc", "EnrollLearner\n(service)", "box"),
+        ("svc", "EnrollLearner and\nSectionAssigner", "box"),
         ("db", "PostgreSQL\ndatabase", "box"),
-    ], rows=34.2, xs=[0.9, 3.3, 6.0, 8.7, 11.6])
+    ], rows=38.5, xs=[0.9, 3.3, 6.0, 8.7, 11.6])
     m = S.msg
     m("enc", "form", 0.5, "1: types the LRN")
-    S.act("form", 0.5, 33.4)
+    S.act("form", 0.5, 37.7)
     m("form", "ctl", 1.5, "2: GET /students/lookup?lrn=…")
     S.act("ctl", 1.5, 4.5)
-    m("ctl", "db", 2.5, "3: find the learner and this year's enrollment")
+    m("ctl", "db", 2.5, "3: the learner, this year's and last year's enrollment")
     m("db", "ctl", 3.5, "learner, or none", ret=True)
-    m("ctl", "form", 4.5, "4: learner's details, already enrolled?", ret=True)
-    S.frag("opt", 5.2, 7.4, "form", "form", [(5.55, "[LRN already known]")], pad_l=0.45, pad_r=2.6)
-    m("form", "form", 6.5, "5: fill in the details;\nwarn if already enrolled")
+    m("ctl", "form", 4.5, "4: details; last grade → next grade, same strand", ret=True)
+    S.frag("opt", 5.2, 7.4, "form", "form", [(5.55, "[on record from last year]")], pad_l=0.45, pad_r=2.6)
+    m("form", "form", 6.5, "5: fill in details and next grade;\nlock name, birth date, sex")
     m("enc", "form", 8.2, "6: fills in the rest, Submit")
-    m("form", "ctl", 9.2, "7: POST /enrollments  (permission: encode enrollments)")
-    S.act("ctl", 9.2, 32.4)
-    m("ctl", "ctl", 10.0, "8: validate; is enrollment open?")
-    S.frag("alt", 11.2, 13.3, "form", "ctl", [(11.55, "[enrollment closed]")], pad_r=0.6)
-    m("ctl", "form", 12.6, "\"Enrollment is closed\"", ret=True)
-    m("ctl", "svc", 14.0, "9: handle(learner, enrollment)")
-    S.act("svc", 14.0, 31.4)
-    m("svc", "db", 15.0, "10: same name and birth date, other LRN?")
-    S.frag("alt", 15.8, 17.9, "form", "db", [(16.15, "[look-alike found, not confirmed]")], pad_r=0.4)
-    m("svc", "form", 17.2, "\"Possible duplicate: tick the box if this is a different person\"", ret=True)
-    m("svc", "db", 19.0, "11: BEGIN; SELECT learner WHERE lrn = … FOR UPDATE")
-    S.note("db", 19.4, "locks the learner's row:\na second encoder waits", dx=-2.55, width=2.3)
-    S.frag("alt", 21.2, 26.2, "svc", "db", [(21.55, "[learner exists]"), (24.8, "[new LRN]")], pad_l=0.45, pad_r=0.4)
-    m("svc", "db", 22.6, "12: this year's enrollment?")
-    m("svc", "svc", 23.4, "13: already encoded → refuse;\nrejected → resubmit")
-    m("svc", "db", 25.75, "12': INSERT learner")
-    m("svc", "db", 27.4, "14: INSERT enrollment (Pending), audit log entries; COMMIT")
-    S.frag("alt", 28.2, 30.3, "form", "db", [(28.55, "[unique LRN broken: someone else saved this learner first]")], pad_r=0.4)
-    m("svc", "form", 29.6, "ROLLBACK; \"Someone else just enrolled this learner. Nothing was saved.\"", ret=True)
-    m("svc", "ctl", 31.4, "enrollment", ret=True)
-    m("ctl", "form", 32.4, "15: \"Submitted … It is now waiting for review.\"", ret=True)
-    m("form", "enc", 33.4, "16: success; empty form", ret=True)
+    m("form", "form", 9.0, "7: show the details to check")
+    S.frag("alt", 10.3, 12.5, "enc", "form", [(10.65, "[something is wrong]")], pad_r=0.5)
+    m("enc", "form", 11.8, "Go back and fix")
+    m("enc", "form", 13.6, "8: Yes, enroll this learner")
+    m("form", "ctl", 14.6, "9: POST /enrollments  (permission: encode enrollments)")
+    S.act("ctl", 14.6, 36.7)
+    m("ctl", "ctl", 15.4, "10: validate; is enrollment open?")
+    m("ctl", "svc", 16.9, "11: handle(learner, enrollment)")
+    S.act("svc", 16.9, 35.7)
+    m("svc", "db", 17.9, "12: same name and birth date, other LRN?")
+    S.frag("alt", 18.7, 20.8, "form", "db", [(19.05, "[look-alike found, not confirmed]")], pad_r=0.4)
+    m("svc", "form", 20.1, "\"Possible duplicate: tick the box if this is a different person\"", ret=True)
+    m("svc", "db", 21.9, "13: BEGIN; SELECT learner … FOR UPDATE")
+    S.frag("alt", 22.7, 26.9, "svc", "db", [(23.05, "[learner exists]"), (25.5, "[new LRN]")], pad_l=0.45, pad_r=0.4)
+    m("svc", "db", 24.4, "14: refuse if enrolled this year; update details,\nnot the LRN, name, birth date or sex")
+    m("svc", "db", 26.45, "14': INSERT learner")
+    m("svc", "db", 28.0, "15: INSERT enrollment (Enrolled)")
+    m("svc", "db", 29.2, "16: SELECT sections of the grade and strand FOR UPDATE")
+    S.note("db", 29.55, "locks the sections: a second\nencoder waits for the count", dx=-2.85, width=2.6)
+    m("svc", "db", 32.0, "17: first section with a free seat → set section; COMMIT")
+    S.frag("alt", 32.7, 34.8, "form", "db", [(33.05, "[unique LRN broken: someone else saved this learner first]")], pad_r=0.4)
+    m("svc", "form", 34.1, "ROLLBACK; \"Someone else just enrolled this learner. Nothing was saved.\"", ret=True)
+    m("svc", "ctl", 35.7, "enrollment and section", ret=True)
+    m("ctl", "form", 36.7, "18: \"Enrolled … in Grade 11 - HUMSS - Integrity.\"", ret=True)
+    m("form", "enc", 37.7, "19: success; empty form", ret=True)
     S.save("fig10-sequence-encode", pdf)
 
 
-def seq_review(pdf):
-    """Review Enrollments: ReviewController::approve and
-    app/Services/Enrollment/EnrollmentWorkflow.php (transition)."""
-    S = Sequence(11, "Sequence diagram: two reviewers approve the same learner at once", [
-        ("a", "Reviewer A", "actor"),
-        ("b", "Reviewer B", "actor"),
-        ("ctl", "ReviewController", "box"),
-        ("wf", "EnrollmentWorkflow", "box"),
+def seq_last_seat(pdf):
+    """Two encoders enroll learners for the last seat in a section at once:
+    EnrollLearner and SectionAssigner::place, which locks the sections of the
+    grade and strand while it counts the seats."""
+    S = Sequence(11, "Sequence diagram: two encoders take the last seat in a section at once", [
+        ("a", "Encoder A", "actor"),
+        ("b", "Encoder B", "actor"),
+        ("svc", "EnrollLearner", "box"),
+        ("sa", "SectionAssigner", "box"),
         ("db", "PostgreSQL\ndatabase", "box"),
-    ], rows=21.6, xs=[0.9, 2.7, 5.4, 8.3, 11.6])
+    ], rows=22.6, xs=[0.9, 2.7, 5.4, 8.3, 11.6])
     m = S.msg
-    m("a", "ctl", 0.5, "1: Approve  (POST /reviews/{id}/approve)")
-    m("b", "ctl", 1.5, "2: Approve, a moment later")
-    S.note("ctl", 0.3, "each request runs on\nits own; permission:\nreview enrollments", dx=0.3, width=1.9)
-    S.act("ctl", 0.5, 20.8)
-    m("ctl", "wf", 3.0, "3: approve(enrollment, A)")
-    S.act("wf", 3.0, 8.4)
-    m("wf", "db", 4.0, "4: BEGIN; SELECT enrollment … FOR UPDATE")
-    m("db", "wf", 4.9, "status: Pending (A holds the row lock)", ret=True)
-    m("wf", "db", 6.4, "5: UPDATE status = Enrolled, reviewed_by = A;\naudit log entry; COMMIT")
-    m("wf", "ctl", 8.4, "approved", ret=True)
-    m("ctl", "a", 9.3, "\"Approved Juan Dela Cruz.\"", ret=True)
-    m("ctl", "wf", 10.6, "6: approve(enrollment, B)")
-    S.act("wf", 10.6, 19.8)
-    m("wf", "db", 11.6, "7: BEGIN; SELECT enrollment … FOR UPDATE")
-    S.note("db", 11.9, "waits until A's COMMIT\nfrees the row", dx=-2.35, width=2.0)
-    m("db", "wf", 14.6, "status: Enrolled, by A", ret=True)
-    S.frag("alt", 15.3, 19.0, "ctl", "db", [(15.65, "[status is still Pending]"), (17.6, "[already decided]")], pad_l=0.45, pad_r=0.4)
-    m("wf", "wf", 16.6, "approve as above")
-    m("wf", "wf", 18.3, "ROLLBACK: nothing changed")
-    m("wf", "ctl", 19.8, "\"Already enrolled (by Reviewer A).\"", ret=True)
-    m("ctl", "b", 20.8, "\"This enrollment is already enrolled (by Reviewer A). Nothing was changed.\"", ret=True)
-    S.save("fig11-sequence-review", pdf)
+    m("a", "svc", 0.5, "1: Yes, enroll  (POST /enrollments)")
+    m("b", "svc", 1.5, "2: Yes, enroll, a moment later")
+    S.note("svc", 0.3, "each request runs\non its own", dx=0.3, width=1.7)
+    S.act("svc", 0.5, 21.8)
+    m("svc", "db", 2.9, "3: A: INSERT learner and enrollment")
+    m("svc", "sa", 3.9, "4: place(A's enrollment)")
+    S.act("sa", 3.9, 9.0)
+    m("sa", "db", 4.9, "5: SELECT Grade 11 HUMSS sections FOR UPDATE")
+    m("db", "sa", 5.8, "Integrity: 39 of 40 seats (A holds the lock)", ret=True)
+    m("sa", "db", 7.2, "6: A's section = Integrity; COMMIT")
+    m("sa", "svc", 8.1, "Integrity", ret=True)
+    m("svc", "a", 9.0, "\"Enrolled … in Grade 11 - HUMSS - Integrity.\"", ret=True)
+    m("svc", "db", 10.3, "7: B: INSERT learner and enrollment")
+    m("svc", "sa", 11.3, "8: place(B's enrollment)")
+    S.act("sa", 11.3, 19.9)
+    m("sa", "db", 12.3, "9: SELECT Grade 11 HUMSS sections FOR UPDATE")
+    S.note("db", 12.6, "waits until A's COMMIT\nfrees the sections", dx=-2.35, width=2.0)
+    m("db", "sa", 15.1, "Integrity: 40 of 40 seats", ret=True)
+    S.frag("alt", 15.8, 19.3, "sa", "db", [(16.15, "[another section has a seat]"), (17.9, "[every section is full]")], pad_l=0.45, pad_r=0.4)
+    m("sa", "db", 17.3, "B's section = that one; COMMIT")
+    m("sa", "db", 18.9, "no section; COMMIT")
+    m("sa", "svc", 19.9, "none", ret=True)
+    m("svc", "b", 21.8, "\"Enrolled … in Grade 11. No section has a free seat yet, so the Key Teacher will place them.\"", ret=True)
+    S.save("fig11-sequence-last-seat", pdf)
 
 
 def seq_import(pdf):
     """Bulk Import: app/Http/Controllers/ImportController.php (preview, store)
     and app/Services/Import/EncodingSheetImporter.php."""
-    S = Sequence(12, "Sequence diagram: importing the school's encoding workbook", [
+    S = Sequence(12, "Sequence diagram: importing the school's workbook or the returning learners list", [
         ("reg", "Registrar", "actor"),
         ("page", "Bulk Import\npage (browser)", "box"),
         ("ctl", "ImportController", "box"),
@@ -1225,15 +1241,15 @@ def seq_import(pdf):
     m("ctl", "files", 2.5, "3: save as {token}.xlsx")
     m("ctl", "imp", 3.5, "4: import(file, year, check only)")
     S.act("imp", 3.5, 15.0)
-    m("imp", "imp", 4.3, "5: open MAIN_ENCODING_SHEET;\nfind columns by header")
+    m("imp", "imp", 4.3, "5: open MAIN_ENCODING_SHEET (or\nRETURNING_LEARNERS); find columns")
     S.frag("alt", 5.7, 7.8, "page", "imp", [(6.05, "[a required column is missing]")], pad_r=0.5)
     m("imp", "page", 7.1, "\"Could not find these columns in the sheet: …\"", ret=True)
-    m("imp", "db", 8.6, "6: BEGIN; load learners and enrollments for the file's LRNs")
+    m("imp", "db", 8.6, "6: BEGIN; load the file's learners; lock sections, count seats")
     S.frag("loop", 9.4, 13.3, "imp", "db", [(9.75, "[each row]")], pad_l=0.5, pad_r=0.4)
     m("imp", "imp", 10.9, "7: check the row: skip with a reason,\nor note a warning")
-    m("imp", "db", 12.8, "8: INSERT or UPDATE learner and enrollment")
+    m("imp", "db", 12.8, "8: INSERT or UPDATE learner and enrollment; give a free seat")
     m("imp", "db", 14.1, "9: ROLLBACK (a check saves nothing and writes no audit entries)")
-    m("imp", "ctl", 15.0, "summary: rows, new, updated, skipped, notes", ret=True)
+    m("imp", "ctl", 15.0, "summary: rows, new, updated, placed, skipped", ret=True)
     m("ctl", "ctl", 15.8, "10: keep the token in the session")
     m("ctl", "page", 17.2, "11: preview: summary, rows not imported, warnings", ret=True)
     m("page", "reg", 18.2, "reviews the preview", ret=True)
@@ -1248,7 +1264,7 @@ def seq_import(pdf):
     S.act("imp", 27.8, 34.1)
     m("imp", "db", 28.8, "16: BEGIN")
     S.frag("loop", 29.6, 31.8, "imp", "db", [(29.95, "[each row]")], pad_l=0.5, pad_r=0.4)
-    m("imp", "db", 31.1, "17: INSERT or UPDATE learner and enrollment")
+    m("imp", "db", 31.1, "17: INSERT or UPDATE learner and enrollment; give a free seat")
     m("imp", "db", 32.7, "18: audit log entries in batches of 200; COMMIT")
     m("imp", "ctl", 34.1, "result", ret=True)
     m("ctl", "ctl", 34.9, "19: release the lock")
@@ -1307,6 +1323,6 @@ def seq_sign_in(pdf):
 if __name__ == "__main__":
     with PdfPages(OUT / "DJIHS-system-diagrams.pdf") as pdf:
         for draw in (architecture, context, dfd_level1, activity, states, erd, old_vs_new, use_cases, deployment,
-                     seq_encode, seq_review, seq_import, seq_sign_in):
+                     seq_encode, seq_last_seat, seq_import, seq_sign_in):
             draw(pdf)
     print("Wrote", sorted(p.name for p in OUT.iterdir() if p.suffix in {".png", ".svg", ".pdf"}))
