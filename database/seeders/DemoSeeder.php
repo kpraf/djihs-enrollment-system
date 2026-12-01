@@ -35,7 +35,12 @@ class DemoSeeder extends Seeder
         }
 
         $year = SchoolYear::active();
-        if ($year === null || $year->enrollments()->exists()) {
+        if ($year === null) {
+            return;
+        }
+        // Also on a site whose demo data came before returning learners were added.
+        $this->lastYearLearners($year);
+        if ($year->enrollments()->exists()) {
             return;
         }
 
@@ -86,10 +91,20 @@ class DemoSeeder extends Seeder
         }
         // A few enrolled after every seat was taken, for the Key Teacher to place.
         Enrollment::where('school_year_id', $year->id)->whereNotNull('section_id')->inRandomOrder()->limit(8)->update(['section_id' => null]);
+    }
 
-        // Learners from last school year who haven't enrolled yet: typing one
-        // of their LRNs on New Enrollment fills in their details and next grade.
+    /**
+     * Learners from last school year who haven't enrolled yet: typing one of
+     * their LRNs on New Enrollment fills in their details and next grade.
+     */
+    private function lastYearLearners(SchoolYear $year): void
+    {
         $last = SchoolYear::firstOrCreate(['start_year' => $year->start_year - 1], ['is_active' => false, 'is_enrollment_open' => false]);
+        if ($last->enrollments()->exists()) {
+            return;
+        }
+        $encoder = User::where('username', 'demo.registrar')->first();
+        $strands = Strand::all();
         Enrollment::factory()
             ->count(40)
             ->sequence(fn () => [
